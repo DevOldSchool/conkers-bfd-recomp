@@ -129,6 +129,27 @@ cmake -S tests/mod_sandbox -B build/mod_sandbox -G Ninja
 cmake --build build/mod_sandbox && build/mod_sandbox/mod_sandbox_test
 ```
 
+## Which ROMs play
+
+`tools/patches/n64modernruntime-accept-rom.patch` (apply in `lib/N64ModernRuntime`) gives librecomp's
+`GameEntry` an optional `accept_rom`, asked in place of the hash comparison when the ROM is chosen, when the
+stored copy is checked at start and when it loads. The game's (`src/runtime/rom_accept.cpp`) accepts the US
+ROM by its hash, or else a ROM that is the US ROM everywhere the recompiled code reads it: 64 MiB, in `.z64`
+order (librecomp has already put a `.v64` or `.n64` ROM in that order), the US country code and ROM `0x40` to
+`0x1A37E0` (the header's end to the end of `.debugger`, where the compressed assets start) the same by XXH3-64.
+Everything the game reads on demand from `0x1A37E0` on can differ, so a ROM that restores the bleeped words
+plays, and one that changes game code does not. The log says which it was and, for a ROM that is refused,
+which test failed.
+
+The stored copy is the ROM as accepted, so the game keeps playing the assets of the ROM that was chosen.
+`tests/rom_accept` checks the rules without a ROM, and CI runs it; with `CONKER_TEST_US_ROM` and
+`CONKER_TEST_HACK_ROM` set to your own ROMs it checks them too:
+
+```sh
+cmake -S tests/rom_accept -B build/rom_accept -G Ninja
+cmake --build build/rom_accept && build/rom_accept/rom_accept_test
+```
+
 `tools/patches/rt64-f3dex2cbfd.patch` (apply in `lib/rt64`) adds Rare's
 F3DEX2CBFD microcode: GBI database entries for the eight variants, a
 `GBI_F3DEX2CBFD` command table on top of F3DEX2 and the RSP state for its

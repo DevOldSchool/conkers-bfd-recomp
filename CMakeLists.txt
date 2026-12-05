@@ -147,6 +147,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/runtime/overlays.cpp
     src/runtime/mod_data.cpp
     src/runtime/rsp.cpp
+    src/runtime/rom_accept.cpp
     src/runtime/rzip.cpp
     src/runtime/state_hash.cpp
     src/runtime/trace.cpp
@@ -221,6 +222,7 @@ target_include_directories(ConkersBadFurDayRecompiled PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/include"
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty/miniz"
+    "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty"
 )
 target_link_libraries(ConkersBadFurDayRecompiled PRIVATE ConkerRecompiled librecomp ultramodern miniz)
 # The build a debug report names (src/enhancements/debug_menu): build_version.h, from git describe

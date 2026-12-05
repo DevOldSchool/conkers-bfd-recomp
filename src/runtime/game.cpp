@@ -14,6 +14,7 @@
 #include "ultramodern/ultramodern.hpp"
 #include "runtime/memory.hpp"
 #include "net/net_play.hpp"
+#include "runtime/rom_accept.hpp"
 #include "runtime/rzip.hpp"
 #include "runtime/snapshot.hpp"
 
@@ -37,11 +38,35 @@ std::vector<uint8_t> build_virtual_rom(std::span<const uint8_t> rom) {
     return vrom;
 }
 
+// GameEntry::accept_rom: the US ROM, or one with its game code and other assets (rom_accept.hpp), with a
+// line in the log for the verdict. librecomp asks at the stored copy's check, at the ROM chosen and when
+// the stored copy loads, so a rejected ROM is named each time.
+bool accept_us_rom(std::span<const uint8_t> rom) {
+    const RomCheck check = check_rom(rom, kUsRomHash, kUsCodeHash);
+    switch (check.kind) {
+        case RomKind::Original:
+            std::printf("[conker] ROM accepted: the US ROM (hash %016llX)\n", (unsigned long long)check.hash);
+            return true;
+        case RomKind::AssetsOnly:
+            std::printf("[conker] ROM accepted: the US ROM's game code with other assets, a ROM hack "
+                        "(hash %016llX, code hash %016llX)\n",
+                        (unsigned long long)check.hash, (unsigned long long)check.code_hash);
+            return true;
+        case RomKind::Rejected:
+            std::printf("[conker] ROM rejected: %s (%zu bytes, hash %016llX, code hash %016llX)\n", check.reason,
+                        rom.size(), (unsigned long long)check.hash, (unsigned long long)check.code_hash);
+            return false;
+    }
+    return false;
+}
+
 } // namespace
 
 recomp::GameEntry make_game_entry() {
     recomp::GameEntry entry{};
     entry.rom_hash = kUsRomHash;
+    // Any ROM whose game code is the US ROM's plays, an asset-only ROM hack included (rom_accept.cpp).
+    entry.accept_rom = accept_us_rom;
     entry.internal_name = "CONKER BFD";
     entry.display_name = "Conker's Bad Fur Day (US)";
     entry.game_id = kGameId;
