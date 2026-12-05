@@ -95,3 +95,11 @@ jobs:
           cmake -S tests/mod_sandbox -B build/mod_sandbox -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/mod_sandbox
           build/mod_sandbox/mod_sandbox_test
+
+      # ROM acceptance: the US ROM and ROMs that change only assets play; a changed code region, another
+      # region, a truncated or byte-swapped ROM does not. The cases are made in memory, no ROM is used.
+      - name: ROM acceptance tests
+        run: |
+          cmake -S tests/rom_accept -B build/rom_accept -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/rom_accept
+          build/rom_accept/rom_accept_test
