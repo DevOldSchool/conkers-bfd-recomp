@@ -470,7 +470,8 @@ const char* rom_error_name(recomp::RomValidationError err) {
         case recomp::RomValidationError::NotARom: return "not an N64 ROM";
         case recomp::RomValidationError::IncorrectRom: return "not Conker's Bad Fur Day (US)";
         case recomp::RomValidationError::NotYet: return "not supported yet";
-        case recomp::RomValidationError::IncorrectVersion: return "wrong version";
+        case recomp::RomValidationError::IncorrectVersion:
+            return "wrong version: this is not the US ROM and not an asset-only version of it (the reason is in the log)";
         default: return "unknown error";
     }
 }
