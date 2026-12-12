@@ -4,11 +4,10 @@
 
 #include "recomp.h"
 #include "librecomp/game.hpp"
+#include "runtime/rom_accept.hpp"  // kUsRomHash, kUsCodeHash
 
 namespace conker {
 
-// XXH3-64 of the US ROM (big-endian .z64, 64 MiB), as librecomp hashes it.
-constexpr uint64_t kUsRomHash = 0x23FBBA2DBCF2FD8EULL;
 constexpr char8_t kGameId[] = u8"conker_us";
 
 recomp::GameEntry make_game_entry();

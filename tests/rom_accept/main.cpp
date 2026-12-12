@@ -146,9 +146,12 @@ std::vector<uint8_t> read_rom(const char* path) {
     return data;
 }
 
-// The hashes in src/runtime/game.hpp and rom_accept.hpp, repeated here so a change to either is noticed.
+// The hashes in rom_accept.hpp, repeated here so a change to either fails the build (CI builds this
+// test without a ROM, so the real-ROM cases below cannot catch a wrong constant there).
 constexpr uint64_t kPinnedUsRomHash = 0x23FBBA2DBCF2FD8EULL;
 constexpr uint64_t kPinnedUsCodeHash = 0x3C7B12470FFFD01DULL;
+static_assert(conker::kUsRomHash == kPinnedUsRomHash, "kUsRomHash is not the US ROM's hash");
+static_assert(conker::kUsCodeHash == kPinnedUsCodeHash, "kUsCodeHash is not the US ROM's code hash");
 
 void real_cases() {
     using conker::RomKind;

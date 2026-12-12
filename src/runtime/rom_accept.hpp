@@ -22,6 +22,8 @@ struct RomCheck {
     uint64_t code_hash = 0;      // XXH3-64 of ROM [kRomCodeStart, kRomCodeEnd); 0 when not reached
 };
 
+// XXH3-64 of the US ROM (big-endian .z64, 64 MiB), as librecomp hashes it.
+constexpr uint64_t kUsRomHash = 0x23FBBA2DBCF2FD8EULL;
 constexpr size_t kUsRomSize = 0x4000000;       // 64 MiB
 constexpr size_t kRomCodeStart = 0x40;         // after the header, which a hack may rename
 constexpr size_t kRomCodeEnd = 0x1A37E0;       // the end of .debugger: the compressed assets start here
