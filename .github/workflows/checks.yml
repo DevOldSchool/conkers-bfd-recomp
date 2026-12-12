@@ -69,12 +69,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Only what the patches and N64Recomp need: rt64's other submodules are large and unused here.
+      # Only what the patches, N64Recomp and the ROM acceptance test (xxHash) need: rt64's other
+      # submodules are large and unused here.
       - name: Check out submodules
         run: |
           git submodule update --init --depth 1 lib/N64ModernRuntime lib/rt64
           git submodule update --init --recursive lib/N64Recomp
           git -C lib/N64ModernRuntime submodule update --init --recursive --depth 1 N64Recomp
+          git -C lib/N64ModernRuntime submodule update --init --depth 1 thirdparty/xxHash
           git -C lib/rt64 submodule update --init --depth 1 src/contrib/plume
 
       - name: Apply patches
