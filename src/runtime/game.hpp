@@ -13,6 +13,11 @@ constexpr char8_t kGameId[] = u8"conker_us";
 
 recomp::GameEntry make_game_entry();
 
+// XXH3-64 of the ROM the game last accepted (the US ROM or an asset-only hack, rom_accept.hpp), or
+// kUsRomHash before any was. librecomp asks at the stored copy's check, at the ROM chosen and when the
+// stored copy loads, so once the game runs this is the ROM it plays. Online play compares it.
+uint64_t accepted_rom_hash();
+
 // Native replacement for the ROM entry stub and TLB setup: clears bss, sets $sp, calls the first
 // C function of the main executable.
 void entrypoint(uint8_t* rdram, recomp_context* ctx);

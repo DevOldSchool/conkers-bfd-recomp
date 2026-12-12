@@ -1,5 +1,6 @@
 #include "runtime/game.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <algorithm>
 #include <cstring>
@@ -11,6 +12,7 @@
 
 #include "funcs.h"
 #include "librecomp/mods.hpp"
+
 #include "ultramodern/ultramodern.hpp"
 #include "runtime/memory.hpp"
 #include "net/net_play.hpp"
@@ -41,8 +43,13 @@ std::vector<uint8_t> build_virtual_rom(std::span<const uint8_t> rom) {
 // GameEntry::accept_rom: the US ROM, or one with its game code and other assets (rom_accept.hpp), with a
 // line in the log for the verdict. librecomp asks at the stored copy's check, at the ROM chosen and when
 // the stored copy loads, so a rejected ROM is named each time.
+std::atomic<uint64_t> g_accepted_rom_hash{kUsRomHash};
+
 bool accept_us_rom(std::span<const uint8_t> rom) {
     const RomCheck check = check_rom(rom, kUsRomHash, kUsCodeHash);
+    if (check.kind != RomKind::Rejected) {
+        g_accepted_rom_hash.store(check.hash, std::memory_order_relaxed);
+    }
     switch (check.kind) {
         case RomKind::Original:
             std::printf("[conker] ROM accepted: the US ROM (hash %016llX)\n", (unsigned long long)check.hash);
@@ -61,6 +68,10 @@ bool accept_us_rom(std::span<const uint8_t> rom) {
 }
 
 } // namespace
+
+uint64_t accepted_rom_hash() {
+    return g_accepted_rom_hash.load(std::memory_order_relaxed);
+}
 
 recomp::GameEntry make_game_entry() {
     recomp::GameEntry entry{};

@@ -141,7 +141,9 @@ Everything the game reads on demand from `0x1A37E0` on can differ, so a ROM that
 plays, and one that changes game code does not. The log says which it was and, for a ROM that is refused,
 which test failed.
 
-The stored copy is the ROM as accepted, so the game keeps playing the assets of the ROM that was chosen.
+The stored copy is the ROM as accepted, so the game keeps playing the assets of the ROM that was chosen. Online
+play compares the accepted ROM's whole hash (`conker::accepted_rom_hash`), so everyone in a match plays the
+same ROM: a hack's players cannot join the US ROM's and the other way round.
 `tests/rom_accept` checks the rules without a ROM, and CI runs it; with `CONKER_TEST_US_ROM` and
 `CONKER_TEST_HACK_ROM` set to your own ROMs it checks them too:
 
