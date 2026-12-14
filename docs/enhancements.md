@@ -239,6 +239,18 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     +X), so walking away from the camera they agree. The first page shows them
     too, and opening the menu prints them in the terminal, with the camera's
     position, the point it looks at and its forward vector.
+  * FREE CAMERA: the view leaves Conker and flies on its own, to look over a
+    level or get close to something far from him. The game goes on underneath
+    with its buttons unread, so Conker stands still, and nothing he does moves
+    the view. On the keyboard W A S D fly, Space and C (or E and Q) go up and
+    down, Shift is faster, the mouse looks while its right button is held and
+    the arrow keys look too. On a controller the left stick flies, the right
+    stick looks, R and L go up and down and Z is faster. H (or D-pad down)
+    holds it where it is for a screenshot, without its hint line, prints its
+    scene and pose in the terminal, and lets it go again. With INSPECT on as
+    well the mouse still picks things out. Turning it off gives the game's own
+    camera back. Not online. See
+    `src/enhancements/free_camera/free_camera.hpp`.
   * INSPECT: for telling exactly which model or object has a problem. With it
     on (or `CONKER_INSPECT=1` from the start) the mouse cursor shows, and what
     is under it is tinted cyan and named under the other overlay lines: an

@@ -46,6 +46,13 @@ recompiled functions that called it.
   cursor there and picks what is under it every 60 frames, moving to the next
   spot after each, so a scripted run prints what is at those spots
   (`[conker] inspect: picked ...`).
+* `CONKER_FREE_CAMERA=<x>,<y>,<z>,<yaw>,<pitch>` (degrees) starts with the
+  debug menu's FREE CAMERA on at that pose, the one holding it with H prints
+  (`[conker] free camera held: scene ... pose ...`); any other value starts it
+  where the game's camera is. `CONKER_FREE_CAMERA_FRAME=<n>` keeps it off
+  until game frame n, so a pad script can reach the scene first, and then
+  keeps it exactly there, with no hint line, for a before and after pair of
+  screenshots.
 * `CONKER_DUMP_TEXTURES=<dir>` (RT64 build) writes each texture the game
   loads to `<dir>` once, as RT64's `<hash>.v5.png`, `.tmem` and `.tile.json`
   files, the starting point for a texture pack. `tools/font_pack.py --dump

@@ -183,6 +183,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/enhancements/draw_distance/draw_distance.cpp
     src/enhancements/debug_menu/debug_menu.cpp
     src/enhancements/object_inspector/object_inspector.cpp
+    src/enhancements/free_camera/free_camera.cpp
     src/enhancements/pad_icons/choice.cpp
     src/enhancements/status.cpp
     src/enhancements/switches.cpp
