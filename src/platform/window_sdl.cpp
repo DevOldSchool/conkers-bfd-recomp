@@ -23,6 +23,7 @@
 #include "platform/window.hpp"
 
 #include "enhancements/object_inspector/object_inspector.hpp"
+#include "enhancements/free_camera/free_camera.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/hang_watch.hpp"
 #include "platform/input_sdl.hpp"
@@ -429,6 +430,7 @@ void follow_mouse(const SDL_Event& event) {
     SDL_GetWindowSize(g_window, &w, &h);
     if (event.type == SDL_MOUSEMOTION && event.motion.windowID == window && w > 0 && h > 0) {
         conker::inspector::mouse_moved(float(event.motion.x) / w, float(event.motion.y) / h);
+        conker::free_camera::mouse_moved(float(event.motion.xrel), float(event.motion.yrel), (event.motion.state & SDL_BUTTON_RMASK) != 0);
     } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.windowID == window && w > 0 && h > 0) {
         conker::inspector::mouse_moved(float(event.button.x) / w, float(event.button.y) / h);
         conker::inspector::mouse_clicked(event.button.button == SDL_BUTTON_LEFT ? 1 : event.button.button == SDL_BUTTON_RIGHT ? 3 : 0);
@@ -438,6 +440,25 @@ void follow_mouse(const SDL_Event& event) {
     } else if (event.type == SDL_WINDOWEVENT && event.window.windowID == window && event.window.event == SDL_WINDOWEVENT_LEAVE) {
         conker::inspector::mouse_left();
     }
+}
+
+// The free camera's keys (src/enhancements/free_camera), as held now.
+void follow_free_camera_keys() {
+    namespace fc = conker::free_camera;
+    const Uint8* held = SDL_GetKeyboardState(nullptr);
+    uint32_t keys = 0;
+    if (held[SDL_SCANCODE_W]) keys |= fc::kForward;
+    if (held[SDL_SCANCODE_S]) keys |= fc::kBack;
+    if (held[SDL_SCANCODE_A]) keys |= fc::kLeft;
+    if (held[SDL_SCANCODE_D]) keys |= fc::kRight;
+    if (held[SDL_SCANCODE_SPACE] || held[SDL_SCANCODE_E]) keys |= fc::kUp;
+    if (held[SDL_SCANCODE_C] || held[SDL_SCANCODE_Q]) keys |= fc::kDown;
+    if (held[SDL_SCANCODE_LSHIFT] || held[SDL_SCANCODE_RSHIFT]) keys |= fc::kFast;
+    if (held[SDL_SCANCODE_LEFT]) keys |= fc::kLookLeft;
+    if (held[SDL_SCANCODE_RIGHT]) keys |= fc::kLookRight;
+    if (held[SDL_SCANCODE_UP]) keys |= fc::kLookUp;
+    if (held[SDL_SCANCODE_DOWN]) keys |= fc::kLookDown;
+    fc::set_keys(keys);
 }
 
 void show_cursor_for_inspector() {
@@ -477,6 +498,9 @@ void update_gfx(void* /*gfx_data*/) {
         }
         if (event.type == SDL_WINDOWEVENT && event.window.windowID == SDL_GetWindowID(g_window)) {
             follow_display();
+        }
+        if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+            follow_free_camera_keys();
         }
         if (event.type == SDL_KEYDOWN && is_fullscreen_toggle(event.key)) {
             conker::display::request(conker::display::current() == Mode::Windowed ? g_screen_mode : Mode::Windowed);
