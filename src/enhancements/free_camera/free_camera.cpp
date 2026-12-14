@@ -9,7 +9,6 @@
 #include <cstring>
 #include <mutex>
 
-#include "enhancements/pause_save/resume_point.hpp"
 #include "net/net_play.hpp"
 #include "platform/input.hpp"
 #include "recomp.h"
@@ -48,14 +47,12 @@ constexpr float kPadTurn = 0.06f;          // radians a game frame with the righ
 constexpr float kPadDeadzone = 0.15f;
 
 std::atomic<bool> g_active{false};
-std::atomic<bool> g_held{false};
 std::atomic<uint32_t> g_keys{0};
 std::mutex g_mouse_mutex;
 float g_mouse_dx = 0.0f;  // under g_mouse_mutex: look not yet taken, pixels
 float g_mouse_dy = 0.0f;
 
 // Game thread only.
-uint16_t g_pad_before = 0;  // last frame's buttons, so D-pad down toggles the hold once a press
 bool g_flying = false;  // the eye below is in use (taken from the game's camera when it turned on)
 uint32_t g_camera = 0;  // the camera func_1512C490 is running for, when the free camera's view was put in it
 uint32_t g_flown_frame = 0;  // the camera frame it last moved in: func_1512C490 can run more than once a frame
@@ -119,14 +116,6 @@ void fly() {
     if (pad) {
         conker::input::read(&buttons, &stick_x, &stick_y);
     }
-    const uint16_t pressed = buttons & ~g_pad_before;
-    g_pad_before = buttons;
-    if (pressed & conker::input::kDDown) {
-        toggle_held();
-    }
-    if (held()) {
-        return;  // the look taken above is dropped too, so it does not jump when let go
-    }
     const auto dead = [](float v) { return std::fabs(v) < kPadDeadzone ? 0.0f : v; };
     stick_x = dead(stick_x), stick_y = dead(stick_y), look_x = dead(look_x), look_y = dead(look_y);
     float turn = -dx * kMouseTurn - look_x * kPadTurn;
@@ -187,10 +176,6 @@ const float* write_view(uint8_t* rdram, uint32_t camera) {
 bool active() { return g_active.load(std::memory_order_relaxed) && !conker::net::active() && !conker::net::in_place(); }
 
 void set_active(bool on) { g_active.store(on, std::memory_order_relaxed); }
-
-bool held() { return g_held.load(std::memory_order_relaxed); }
-
-void toggle_held() { g_held.store(!held(), std::memory_order_relaxed); }
 
 void set_keys(uint32_t keys) { g_keys.store(keys, std::memory_order_relaxed); }
 
@@ -254,18 +239,6 @@ extern "C" void conker_free_camera(uint8_t* rdram, recomp_context* ctx) {
     if (const uint32_t frame = static_cast<uint32_t>(MEM_W(0, kseg0(kCameraFrames))); frame != g_flown_frame) {
         g_flown_frame = frame;
         fly();
-    }
-    // Each hold logs the pose and scene, ready for CONKER_FREE_CAMERA in a scripted before/after pair.
-    static bool g_logged_hold = false;
-    if (held() != g_logged_hold) {
-        g_logged_hold = held();
-        if (g_logged_hold) {
-            conker::resume::Position position;
-            const int scene = conker::resume::current_position(rdram, &position) ? position.scene : -1;
-            std::printf("[conker] free camera held: scene %d pose %.2f,%.2f,%.2f,%.3f,%.3f\n", scene, g_eye[0], g_eye[1],
-                        g_eye[2], g_yaw * 180.0f / kPi, g_pitch * 180.0f / kPi);
-            std::fflush(stdout);
-        }
     }
     write_view(rdram, camera);
     g_camera = camera;

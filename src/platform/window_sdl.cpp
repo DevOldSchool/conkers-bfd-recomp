@@ -502,10 +502,6 @@ void update_gfx(void* /*gfx_data*/) {
         if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
             follow_free_camera_keys();
         }
-        if (event.type == SDL_KEYDOWN && !event.key.repeat && event.key.keysym.scancode == SDL_SCANCODE_H &&
-            conker::free_camera::active()) {
-            conker::free_camera::toggle_held();
-        }
         if (event.type == SDL_KEYDOWN && is_fullscreen_toggle(event.key)) {
             conker::display::request(conker::display::current() == Mode::Windowed ? g_screen_mode : Mode::Windowed);
         }

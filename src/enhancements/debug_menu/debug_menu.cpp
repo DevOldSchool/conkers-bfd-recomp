@@ -1717,13 +1717,11 @@ extern "C" void conker_debug_menu_tick(uint8_t* rdram, recomp_context* ctx) {
     }
     // A scripted comparison (CONKER_FREE_CAMERA_FRAME) wants the picture alone.
     static const bool scripted_camera = std::getenv("CONKER_FREE_CAMERA_FRAME") != nullptr;
-    // Held (H or D-pad down), the camera is being lined up for a screenshot: no hint over it.
-    if (conker::free_camera::active() && !conker::free_camera::held() && !g_active && overlay_allowed && !scripted_camera) {
+    if (conker::free_camera::active() && !g_active && overlay_allowed && !scripted_camera) {
         float look_x, look_y;
         const bool pad = conker::input::right_stick(&look_x, &look_y);
         draw_text(rdram, ctx, kOverlayX, y, kLeft, 0x80FF80FF,
-                  pad ? "FREE CAMERA  STICKS  R L UP DOWN  Z FAST  D-PAD DOWN HOLD"
-                      : "FREE CAMERA  WASD  SPACE C  SHIFT  RIGHT DRAG  H HOLD");
+                  pad ? "FREE CAMERA  STICKS  R L UP DOWN  Z FAST" : "FREE CAMERA  WASD  SPACE C  SHIFT  RIGHT DRAG");
         y += kLineHeight;
     }
     if (conker::inspector::active()) {
@@ -1900,7 +1898,7 @@ extern "C" void conker_debug_menu_frame(uint8_t* rdram, recomp_context* ctx) {
 nlohmann::json conker::status::debug_menu() {
     return enhancement("debug_menu", "Debug menu", debug_menu_enabled(), "CONKER_DEBUG_MENU",
                        {{"show_fps", g_show_fps}, {"show_position", g_show_position},
-                        {"inspect", conker::inspector::active()}, {"free_camera", conker::free_camera::active()}});
+                        {"inspect", conker::inspector::active()}});
 }
 
 void conker::debug_menu::draw_text(uint8_t* rdram, recomp_context* ctx, int x, int y, bool centered, uint32_t color,

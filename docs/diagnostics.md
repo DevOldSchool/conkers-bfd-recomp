@@ -46,12 +46,23 @@ recompiled functions that called it.
   cursor there and picks what is under it every 60 frames, moving to the next
   spot after each, so a scripted run prints what is at those spots
   (`[conker] inspect: picked ...`).
-* `CONKER_FREE_CAMERA=<x>,<y>,<z>,<yaw>,<pitch>` (degrees) starts with the
-  debug menu's FREE CAMERA on at that pose, the one holding it with H prints
-  (`[conker] free camera held: scene ... pose ...`); any other value starts it
-  where the game's camera is. `CONKER_FREE_CAMERA_FRAME=<n>` keeps it off
-  until game frame n, so a pad script can reach the scene first, and then
-  keeps it exactly there, with no hint line, for a before and after pair of
+* FREE CAMERA, on the debug menu's DEBUG VIEW page: the view leaves Conker
+  and flies on its own, to look over a level or get close to something far
+  from him. The game goes on underneath with its buttons unread, so Conker
+  stands still, and nothing he does moves the view. On the keyboard W A S D
+  fly, Space and C (or E and Q) go up and down, Shift is faster, the mouse
+  looks while its right button is held and the arrow keys look too. On a
+  controller the left stick flies, the right stick looks, R and L go up and
+  down and Z is faster. With INSPECT on as well the mouse still picks things
+  out. Turning it off gives the game's own camera back. Not online. See
+  `src/enhancements/free_camera/free_camera.hpp`.
+* `CONKER_FREE_CAMERA=<x>,<y>,<z>,<yaw>,<pitch>` (degrees) starts with FREE
+  CAMERA on at that pose: opening the debug menu while flying prints the
+  scene and the camera's position, yaw and pitch
+  (`[conker] debug menu: camera at ...`). Any other value starts it where the
+  game's camera is. `CONKER_FREE_CAMERA_FRAME=<n>` keeps it off until game
+  frame n, so a pad script can reach the scene first, and then keeps it
+  exactly there, with no hint line, for a before and after pair of
   screenshots.
 * `CONKER_DUMP_TEXTURES=<dir>` (RT64 build) writes each texture the game
   loads to `<dir>` once, as RT64's `<hash>.v5.png`, `.tmem` and `.tile.json`

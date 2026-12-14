@@ -3,8 +3,8 @@
 // he stands still. W A S D fly, Space and C (or E and Q) go up and down, Shift is faster, and the
 // mouse looks while the right button is held (the arrow keys look too). A pad flies it as well: the
 // left stick moves, the right stick looks, R and L go up and down and Z (either trigger) is faster.
-// H (or the pad's D-pad down) holds it where it is, for screenshots, and lets it go again. With INSPECT on as well, the
-// mouse can still pick things out in between, so textures far from Conker can be looked at closely.
+// With INSPECT on as well, the mouse can still pick things out in between, so textures far from
+// Conker can be looked at closely.
 //
 // The view is set at the start of func_1512C490, the camera's last step each frame (it runs even
 // while the game is paused), which makes the view from the camera's eye and look-at: the free
@@ -20,10 +20,6 @@ namespace conker::free_camera {
 
 bool active();
 void set_active(bool on);
-
-// Held still: nothing moves it until it is let go (H or D-pad down again).
-bool held();
-void toggle_held();
 
 // The keys that fly it, held now (main thread, after any key goes down or up).
 enum Key : uint32_t {
