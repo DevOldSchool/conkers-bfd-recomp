@@ -320,7 +320,7 @@ std::string mismatch(const std::string& build_in, const std::string& /*os*/, uin
                conker::net::build_text() + "); everyone needs the same build";
     }
     if (rom != conker::net::rom_hash()) {
-        return "a different ROM; everyone needs the same one (the US ROM, or the same asset-only hack of it)";
+        return "a different ROM; everyone needs Conker's Bad Fur Day (US)";
     }
     return "";
 }
