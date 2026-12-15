@@ -10,7 +10,10 @@ Input: the plan.json and fit_<stream>_<n>.wav files of the fill pipeline (mono 1
 Format, little-endian: "CUF1", u32 count, u32 rate, then per fill u16 stream, u16 0, u32 start sample,
 u32 length, length x s16.
 """
-import json, struct, sys, wave
+import json
+import struct
+import sys
+import wave
 
 def main(plan_path, wav_dir, out_path):
     plan = sorted(json.load(open(plan_path)), key=lambda p: (int(p["s"]), p["a"]))

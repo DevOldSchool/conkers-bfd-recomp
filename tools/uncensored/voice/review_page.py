@@ -2,7 +2,9 @@
 """Write a fast keyboard review page.  usage: review_page.py <items.json> <out.html> <title> <help>
 items.json: [{"group": "...", "id": "...", "src": "a/x.wav", "text": "...", "note": "..."}, ...]
 Keys: up/down move, space plays, y/n mark, 1-9 tag, c copies all marks as JSON."""
-import json, sys, html
+import json
+import sys
+import html
 items, out, title, helptext = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3], sys.argv[4]
 key = out.rsplit("/", 1)[-1]
 open(out, "w").write("""<!DOCTYPE html><html><head><meta charset="utf-8"><title>%(t)s</title><style>

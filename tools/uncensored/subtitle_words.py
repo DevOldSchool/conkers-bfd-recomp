@@ -10,7 +10,11 @@ Only the words are kept: the game's own US text supplies the rest of each subtit
 Needs the decomp's scripts/ on the path (rzip_extract) for the ROM's asset table.
 usage: subtitle_words.py <decomp>/scripts us.z64 uncensored.z64
 """
-import difflib, re, struct, sys, zlib
+import difflib
+import re
+import struct
+import sys
+import zlib
 
 def container(d):
     n = struct.unpack_from(">I", d)[0] // 8

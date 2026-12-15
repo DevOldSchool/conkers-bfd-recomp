@@ -13,7 +13,10 @@ The extract dir is the decomp's `scripts/audio_assets.py extract` output for the
 Format, big-endian ROM order kept as is: "CUS1", u32 count, then per patch u32 ROM offset, u32 length,
 length bytes.
 """
-import json, struct, sys, wave
+import json
+import struct
+import sys
+import wave
 from pathlib import Path
 
 
