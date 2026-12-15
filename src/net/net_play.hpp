@@ -106,7 +106,7 @@ int delay_option();
 // This build and system, as the handshake and the lobby compare them.
 std::string build_text();
 std::string os_text();
-uint64_t rom_hash();  // the US ROM's, or CONKER_NET_TEST_ROM's
+uint64_t rom_hash();  // the ROM played (conker::accepted_rom_hash), or CONKER_NET_TEST_ROM's
 
 // Starts this game again (execv) with its command line, minus every --net option, plus net_args (the
 // debug menu's MODS page uses it). Returns only if it could not.

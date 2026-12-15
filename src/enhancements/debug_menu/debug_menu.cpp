@@ -25,6 +25,8 @@
 //       SHOW FPS       the frames the game draws per second, in the corner, on every screen
 //       SHOW POSITION  Conker's scene, position and facing, and the camera's yaw and pitch, under
 //                      it, during play
+//       FREE CAMERA    the view leaves Conker and flies with the keyboard and mouse (W A S D, Space
+//                      and C, Shift, the right button held looks; src/enhancements/free_camera)
 //       INSPECT        the mouse points at something to name it (an actor and its model, an
 //                      attachment, a prop, the function that drew it), the wheel looks behind it, a
 //                      left click picks it out, highlighted and reported in the console, a right
@@ -83,6 +85,7 @@
 #include "enhancements/debug_menu/debug_menu.hpp"
 #include "enhancements/frame_rate/latency.hpp"
 #include "enhancements/object_inspector/object_inspector.hpp"
+#include "enhancements/free_camera/free_camera.hpp"
 #include "enhancements/pause_save/resume_point.hpp"
 #include "enhancements/quit_game/quit_game.hpp"
 #include "enhancements/status.hpp"
@@ -163,7 +166,7 @@ using Clock = std::chrono::steady_clock;
 
 enum class Page { Main, DebugView, Enhancements, Controls, Mods, Teleport, Spots, Snapshots, Reports };
 enum MainRow { kDebugView, kEnhancements, kControls, kMods, kTeleport, kLoadSnapshot, kSaveReport, kLoadReport, kMainRows };
-enum DebugViewRow { kShowFps, kShowPosition, kInspect, kAntialiasing, kPacks, kSharpDistance, kDebugViewRows };
+enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kSharpDistance, kDebugViewRows };
 // The controls page's rows: these, then a row for each of the mapped buttons (for the keyboard, then
 // its stick, walk and zoom keys), then RESET BUTTONS.
 enum ControlsRow { kController, kInvertAim, kStickAim, kMouseAim, kInvertMouseAim, kFirstMappedRow };
@@ -813,6 +816,7 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
                       {std::string("SHOW FPS  ") + on_off(g_show_fps),
                        std::string("SHOW POSITION  ") + on_off(g_show_position),
                        std::string("INSPECT  ") + on_off(conker::inspector::active()),
+                       std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
                        "AA  " + antialiasing_words(),
                        std::string("PACKS  ") + on_off(conker::display::texture_packs()),
                        std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance())},
@@ -1275,6 +1279,9 @@ int32_t debug_view_page(int vertical, int horizontal, bool fresh_horizontal, uin
         case kInspect:
             conker::inspector::set_active(!conker::inspector::active());
             break;
+        case kFreeCamera:
+            conker::free_camera::set_active(!conker::free_camera::active());
+            break;
         case kAntialiasing:
             step_antialiasing(horizontal < 0 ? -1 : 1);
             break;
@@ -1708,6 +1715,15 @@ extern "C" void conker_debug_menu_tick(uint8_t* rdram, recomp_context* ctx) {
         draw_text(rdram, ctx, kOverlayX, y + kLineHeight, kLeft, 0xFFFFFFFF, camera_line(rdram));
         y += 2 * kLineHeight;
     }
+    // A scripted comparison (CONKER_FREE_CAMERA_FRAME) wants the picture alone.
+    static const bool scripted_camera = std::getenv("CONKER_FREE_CAMERA_FRAME") != nullptr;
+    if (conker::free_camera::active() && !g_active && overlay_allowed && !scripted_camera) {
+        float look_x, look_y;
+        const bool pad = conker::input::right_stick(&look_x, &look_y);
+        draw_text(rdram, ctx, kOverlayX, y, kLeft, 0x80FF80FF,
+                  pad ? "FREE CAMERA  STICKS  R L UP DOWN  Z FAST" : "FREE CAMERA  WASD  SPACE C  SHIFT  RIGHT DRAG");
+        y += kLineHeight;
+    }
     if (conker::inspector::active()) {
         conker::inspector::report_pick(rdram);
         for (int line = 0; line < 4 && !g_active; line++) {
@@ -1817,13 +1833,15 @@ extern "C" void conker_debug_menu_pads(uint8_t* rdram, recomp_context* ctx) {
     }
     // EXIT GAME on the title holds the pads too, the stick with them (src/enhancements/quit_game).
     const bool exit_holds = !g_active && conker::quit_game::holds_pads();
-    if (!g_active && !g_pads_held && !exit_holds) {
+    // The free camera flies with the keyboard, which is controller 1's too: Conker stands still.
+    const bool flying = conker::free_camera::active();
+    if (!g_active && !g_pads_held && !exit_holds && !flying) {
         return;
     }
     for (int pad = 0; pad < kPadCount; pad++) {
         const int offset = kPads + pad * kPadSize;
         MEM_H(offset, ctx->r29) = 0;
-        if (g_active || exit_holds) {
+        if (g_active || exit_holds || flying) {
             MEM_B(offset + 2, ctx->r29) = 0;  // the stick too, while the menu is up
             MEM_B(offset + 3, ctx->r29) = 0;
         }

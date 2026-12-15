@@ -47,6 +47,12 @@ settings, mods and logs:
 * Windows: `%LOCALAPPDATA%\ConkersBadFurDayRecompiled`
 * Linux: `~/.local/share/ConkersBadFurDayRecompiled`
 
+A US ROM that changes only assets, such as one with the bleeped words
+restored, plays too: the game checks that the code in the ROM is the US ROM's
+(see [docs/recompilation.md](docs/recompilation.md)) and refuses a ROM whose
+code differs. To change ROMs, delete `conker_us.z64` from the data folder and
+start the game again, or start it with the new ROM's path.
+
 The builds are not signed by Apple or Microsoft, so the first start needs a
 step more:
 

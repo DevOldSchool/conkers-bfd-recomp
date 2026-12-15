@@ -1358,3 +1358,18 @@ text = "{ void conker_more_bots_join_slots(uint8_t*, recomp_context*); conker_mo
 func = "func_151E7F60"
 before_vram = 0x151E8008
 text = "{ void conker_more_bots_join_slot(uint8_t*, recomp_context*); conker_more_bots_join_slot(rdram, ctx); }"
+
+# func_1512C490 is the camera's last step each frame (also while paused): it makes the view from the
+# camera's eye and look-at. The debug menu's FREE CAMERA puts its own there first
+# (src/enhancements/free_camera).
+[[patches.hook]]
+func = "func_1512C490"
+before_vram = 0x1512C490
+text = "{ void conker_free_camera(uint8_t*, recomp_context*); conker_free_camera(rdram, ctx); }"
+
+# The function's one way out. It adds to the eye it was given (Conker's sway as he stands, bob, shake,
+# roll, wobble), so the free camera makes the view and its matrix again from its own eye alone.
+[[patches.hook]]
+func = "func_1512C490"
+before_vram = 0x1512D064
+text = "{ void conker_free_camera_after(uint8_t*, recomp_context*); conker_free_camera_after(rdram, ctx); }"

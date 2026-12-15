@@ -35,6 +35,7 @@
 #include <cstring>
 
 #include "recomp.h"
+#include "enhancements/free_camera/free_camera.hpp"
 #include "enhancements/object_inspector/object_inspector.hpp"
 #include "platform/input.hpp"
 #include "runtime/exact_math.hpp"
@@ -181,7 +182,8 @@ namespace conker::mouse_look {
 
 void frame(uint8_t* rdram) {
     const bool playing = MEM_BU(0, kseg0(kMenuHandler)) == 0 && MEM_BU(0, kseg0(kPauseOpen)) == 0 &&
-                         MEM_BU(0, kseg0(kPauseRunning)) == 0 && !conker::inspector::active();
+                         MEM_BU(0, kseg0(kPauseRunning)) == 0 && !conker::inspector::active() &&
+                         !conker::free_camera::active();
     conker::input::set_mouse_play(playing);
     g_playing = playing;
     for (int port = 0; port < kPorts; port++) {

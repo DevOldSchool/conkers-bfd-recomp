@@ -1066,9 +1066,12 @@ void draw_local_view(uint8_t* rdram, recomp_context* ctx, int local) {
     }
     call(rdram, ctx, func_1501B22C, view);  // its view planes, from its new field of view (props at the sides)
     const uint32_t views = static_cast<uint32_t>(MEM_W(0, kseg0(kViews)));
-    // The other views' records become the local one's: the HUD sizes every player's text from view
-    // 0's and places it by the view it was queued for. The views before the local one are moved off
-    // the screen, as the HUD draws their players' pies from them.
+    // The other views' records become the local one's, moved off the screen: the HUD sizes every
+    // player's text from view 0's and places it by the view it was queued for, and it draws the
+    // players' pies from them up to the view count. The radar (func_15093B58) is drawn for every
+    // player, whatever the count, each centred on its own player: left on the local view, the later
+    // players' radars showed over the local one, with dots that were not where anyone was (issue #42).
+    // 4000 lands the radar's rectangles below the screen even after their 10.2 coordinates wrap at 1024.
     const uint32_t own = views + static_cast<uint32_t>(local) * kViewSize;
     for (uint32_t other = 0; other < 4; other++) {
         if (other == static_cast<uint32_t>(local)) {
@@ -1076,7 +1079,7 @@ void draw_local_view(uint8_t* rdram, recomp_context* ctx, int local) {
         }
         const uint32_t record = views + other * kViewSize;
         for (uint32_t field = kViewTop; field <= kViewCentreX + 4; field += 4) {
-            write_float(rdram, record + field, read_float(rdram, own + field) + (other < static_cast<uint32_t>(local) ? 4000.0f : 0.0f));
+            write_float(rdram, record + field, read_float(rdram, own + field) + 4000.0f);
         }
         write_float(rdram, record + kViewWidth, read_float(rdram, own + kViewWidth));
         write_float(rdram, record + kViewHeight, read_float(rdram, own + kViewHeight));
