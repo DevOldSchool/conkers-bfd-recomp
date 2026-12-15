@@ -31,6 +31,30 @@ void unset_env(const char* name) {
 #endif
 }
 
+std::filesystem::path executable_path() {
+#if defined(_WIN32)
+    wchar_t exe[MAX_PATH];
+    const DWORD length = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    return length == 0 || length == MAX_PATH ? std::filesystem::path() : std::filesystem::path(exe);
+#else
+    char self[PATH_MAX] = {};
+#if defined(__APPLE__)
+    char raw[PATH_MAX] = {};
+    uint32_t raw_size = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &raw_size) != 0 || realpath(raw, self) == nullptr) {
+        return {};
+    }
+#else
+    const ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (length <= 0) {
+        return {};
+    }
+    self[length] = '\0';
+#endif
+    return std::filesystem::path(self);
+#endif
+}
+
 #if defined(_WIN32)
 namespace {
 
@@ -105,21 +129,8 @@ void start_again(const std::vector<std::string>& args) {
     argv.push_back(nullptr);
     // This program by its own path, not by the name it was started with: "./Game" names nothing once a
     // launch has entered its data folder (the restart did nothing then, with only this line in the log).
-    char self[PATH_MAX] = {};
-#if defined(__APPLE__)
-    char raw[PATH_MAX] = {};
-    uint32_t raw_size = sizeof(raw);
-    if (_NSGetExecutablePath(raw, &raw_size) != 0 || realpath(raw, self) == nullptr) {
-        self[0] = '\0';
-    }
-#else
-    if (const ssize_t length = readlink("/proc/self/exe", self, sizeof(self) - 1); length > 0) {
-        self[length] = '\0';
-    } else {
-        self[0] = '\0';
-    }
-#endif
-    execv(self[0] != '\0' ? self : argv[0], argv.data());
+    const std::string self = executable_path().string();
+    execv(!self.empty() ? self.c_str() : argv[0], argv.data());
     std::perror("[conker] could not start again");
 #endif
 }

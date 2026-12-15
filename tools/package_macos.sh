@@ -115,6 +115,8 @@ chmod u+w "$app/Contents/Frameworks/"*.dylib
 # The Steam artwork, for "Add to Steam.command" beside the app in the zip (tools/steam).
 mkdir -p "$app/Contents/Resources"
 cp -R "$here/assets/steam" "$app/Contents/Resources/steam"
+# UNCENSORED's words, read from here rather than built in (assets/uncensored/NOTICE.md).
+cp -R "$here/assets/uncensored" "$app/Contents/Resources/uncensored"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

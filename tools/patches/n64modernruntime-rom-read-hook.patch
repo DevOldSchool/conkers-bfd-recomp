@@ -1,0 +1,43 @@
+--- a/librecomp/include/librecomp/game.hpp
++++ b/librecomp/include/librecomp/game.hpp
+@@ -96,6 +96,10 @@
+     void set_rom_contents(std::vector<uint8_t>&& new_rom);
+     std::span<const uint8_t> get_rom();
+     void do_rom_read(uint8_t* rdram, gpr ram_address, uint32_t physical_addr, size_t num_bytes);
++    // Called after each ROM read with what it read, to change those bytes in RDRAM (the ROM stays
++    // as it is). One hook; null for none.
++    using RomReadHook = void (*)(uint8_t* rdram, gpr ram_address, uint32_t physical_addr, size_t num_bytes);
++    void set_rom_read_hook(RomReadHook hook);
+     void do_rom_pio(uint8_t* rdram, gpr ram_address, uint32_t physical_addr);
+     const Version& get_project_version();
+ 
+--- a/librecomp/src/pi.cpp
++++ b/librecomp/src/pi.cpp
+@@ -1,3 +1,4 @@
++#include <atomic>
+ #include <memory>
+ #include <fstream>
+ #include <array>
+@@ -75,6 +76,12 @@
+     }
+     const size_t offset = physical_addr - recomp::rom_base;
+     return offset <= rom.size() && num_bytes <= rom.size() - offset;
++}
++
++static std::atomic<recomp::RomReadHook> rom_read_hook{nullptr};
++
++void recomp::set_rom_read_hook(RomReadHook hook) {
++    rom_read_hook.store(hook);
+ }
+ 
+ void recomp::do_rom_read(uint8_t* rdram, gpr ram_address, uint32_t physical_addr, size_t num_bytes) {
+@@ -91,6 +98,9 @@
+     for (size_t i = 0; i < num_bytes; i++) {
+         MEM_B(i, ram_address) = *rom_addr;
+         rom_addr++;
++    }
++    if (RomReadHook hook = rom_read_hook.load(std::memory_order_relaxed)) {
++        hook(rdram, ram_address, physical_addr, num_bytes);
+     }
+ }
+ 

@@ -1,0 +1,23 @@
+# The take packed for each bank-0x17 sample in assets/uncensored/samples.cup (sample=take).
+# patched_cog_/patched_mp_<sample>_<n>: VoiceCraft take n; f5_<sample>_[tag]c<cfg>_s<seed>: F5-TTS.
+# 1250 has no take: it stays bleeped. See docs/uncensored-audio.md.
+770=patched_cog_0770_7
+771=patched_cog_0771_6
+772=patched_cog_0772_7
+1061=patched_mp_1061_4
+1261=patched_mp_1261_4
+1264=patched_mp_1264_2
+1257=patched_mp_1257_1
+1254=patched_mp_1254_6
+1247=f5_1247_c2_s1
+1317=f5_1317_c2_s1
+1256=f5_1256_c2_s3
+1303=f5_1303_c2_s3
+1501=f5_1501_c2_s3
+1245=f5_1245_c3_s4
+1260=f5_1260_c2_s2
+1268=f5_1268_c2_s1
+1320=f5_1320_c2_s1
+1342=f5_1342_c3_s4
+1262=f5_1262_c2_s3
+1269=f5_1269_v2c2_s1

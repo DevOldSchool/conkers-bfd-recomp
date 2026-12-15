@@ -153,6 +153,11 @@ COMPONENTS = [
               ("tools/licenses/dxc/LICENSE-MS.txt",), platforms=("windows",)),
     Component("SDL 3 (in the app, loaded by sdl2-compat)", "https://www.libsdl.org", "Zlib",
               text=SDL_COPYRIGHT + "\n\n" + ZLIB, platforms=("macos",)),
+    # Not software: the AI-generated words UNCENSORED ships beside the game. The VoiceCraft license
+    # covers the model's outputs and asks that whoever gets them also gets its terms.
+    Component("UNCENSORED's generated words (assets/uncensored, docs/uncensored-audio.md)",
+              "https://coqui.ai/cpml.txt", "Coqui Public Model License 1.0.0 and CC BY-NC 4.0 (non-commercial)",
+              ("assets/uncensored/NOTICE.md",)),
 ]
 
 

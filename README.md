@@ -182,6 +182,7 @@ says how to turn it off. The details, and every setting, are in
 | [EXIT GAME](docs/enhancements.md#exit-game) | Start on the title's corners opens a menu with EXIT GAME, to close the game with a pad alone | `CONKER_QUIT_GAME=0` |
 | [Debug menu](docs/enhancements.md#debug-menu) | Frame rate, position, enhancements on and off, teleport, snapshots and debug reports | `CONKER_DEBUG_MENU=0` |
 | [Surround by default](docs/enhancements.md#surround-by-default) | A new save file's sound setting is surround instead of stereo | `CONKER_SURROUND_DEFAULT=0` |
+| [Uncensored](docs/enhancements.md#uncensored) | The bleeped swears spoken again, by an AI voice model in each speaker's own voice, and the censored subtitles written out | Off by default; UNCENSORED on the debug menu's ENHANCEMENTS page, or `CONKER_UNCENSORED=1` |
 | [Every multiplayer character](docs/enhancements.md#every-multiplayer-character) | MULTI has every character the cheat codes unlock (the Caveman, Neo Conker, Gregg and the rest), without the codes | `CONKER_MP_CHARACTERS=0` |
 | [Characters at full detail](docs/enhancements.md#characters-at-full-detail) | Conker and others keep their most detailed model at any distance | `CONKER_MAX_DETAIL=0` |
 | [Everything seen from farther](docs/enhancements.md#everything-seen-from-farther) | Characters, props, bees, grass and flowers drawn two and a half times as far before they are left out | `CONKER_DRAW_DISTANCE=0` |

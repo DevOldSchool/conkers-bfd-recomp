@@ -622,3 +622,22 @@ across), not the shadow.
 from boot or from a debug report that check our fixes still hold, and with `--without-fix` that each
 case fails without its fix. It adds `CONKER_TEST_EXIT_AT`, `CONKER_TEST_SPEED`, `CONKER_TEST_ASPECT`,
 `CONKER_TEST_OFF` and `CONKER_SAVE_CHECK_PLAY`; see [tests/regress/README.md](../tests/regress/README.md).
+
+## Uncensored
+
+* `CONKER_UNCENSORED_LOG=1` prints each subtitle it writes out (scene,
+  script, text).
+* `CONKER_UNCENSORED_DUMP=<stream>` (or `all`) writes the dialogue stream as
+  the RSP loads it for the mixer, words included, to
+  `uncensored_dump_<stream>.raw` in the working folder (signed 16-bit, 22050 Hz,
+  by stream position).
+* `CONKER_UNCENSORED_PLAY=<from>:<to>` plays stream `<to>` wherever the game
+  starts `<from>`, to hear a stream's words without reaching its scene: the
+  intro starts stream 116 first.
+* `CONKER_UNCENSORED_OFFSET=<samples>` moves every word, for checking.
+
+The game's own decode of a stream runs one MP3 frame (576 samples) behind an
+FFmpeg decode of the same frames, at 0.871 of its level (measured 2026-12-14);
+`fills.cuf` is timed by FFmpeg and moved at load. `tools/uncensored/build_fills.py`
+packs the words; `tools/uncensored/subtitle_words.py` finds the subtitle words
+from a ROM with uncensored subtitles.

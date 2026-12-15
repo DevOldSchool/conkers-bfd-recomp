@@ -272,8 +272,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   WIDESCREEN CULLING, SKIP INTRO, SKIP CUTSCENES, PAUSE SAVE AND LOAD, EXIT
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
   DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, PAD BUTTONS,
-  60 FPS, SMOOTH MOTION and MY VIEW (online: only your own
-  view and sounds, see docs/online-play.md), in a list like LOAD REPORT's
+  60 FPS, SMOOTH MOTION, MY VIEW (online: only your own
+  view and sounds, see docs/online-play.md) and UNCENSORED, in a list like LOAD REPORT's
   (nine rows at a time, scrolling). A or left and right switch the chosen one.
   SHARP TEXT and WIDESCREEN are the OPTIONS rows' settings and are kept in
   `display.cfg` as those rows keep them (a new shape applies once the game
@@ -398,6 +398,36 @@ With no saved options (a new save file), the OPTIONS menu's sound setting is
 surround instead of stereo. The game keeps its options in EEPROM next to the
 saved games, so a sound setting chosen and saved from that menu stays as it
 was. `CONKER_SURROUND_DEFAULT=0` keeps the stereo default.
+
+## Uncensored
+
+The US game bleeps 43 swears in its dialogue and draws the same words in its
+subtitles as flashing symbols. With UNCENSORED on, each bleep is spoken again
+and each subtitle shows the word.
+
+* The words are new recordings: an AI voice model (VoiceCraft) said each one
+  in its speaker's own voice, from the line around the bleep, and each was
+  fitted to exactly the bleep's length. So a line keeps its timing and its
+  lip-sync. Only these words ship with the game (`assets/uncensored/fills.cuf`,
+  about 22 seconds in all). The rest of every line is your ROM's own.
+* The subtitles are the game's own texts. Each run of censor symbols is
+  replaced by its word as the bubble opens (`src/enhancements/uncensored/subtitle_words.inc`).
+* The bleeped sound samples are spoken again too: the cog's lines and 17
+  multiplayer taunts and barks, made the same way (VoiceCraft or F5-TTS).
+  They ship as the changed parts of each sample only
+  (`assets/uncensored/samples.cup`), laid over the game's ROM reads. One
+  taunt ("Get you a good …") keeps its bleep: no take said the word.
+
+The words ship as files beside the game, not inside it, because their AI
+models' licenses allow only non-commercial use (`assets/uncensored/NOTICE.md`):
+an `uncensored` folder next to the executable, or in the app's
+`Contents/Resources` on macOS. The build and the packages put it there;
+without it, UNCENSORED stays off and the log says why.
+
+It is off by default: UNCENSORED on the debug menu's ENHANCEMENTS page, or
+`CONKER_UNCENSORED=1`. `tools/uncensored/` rebuilds the words and the
+subtitle table (docs/diagnostics.md, "Uncensored"); docs/uncensored-audio.md
+explains how the words were made.
 
 ## Every multiplayer character
 

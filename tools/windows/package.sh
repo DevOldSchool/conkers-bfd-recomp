@@ -88,6 +88,8 @@ for dll in "${dlls[@]}"; do
     cp "$build/$dll" "$stage/"
 done
 python3 "$here/tools/package_notices.py" "$build" "$stage/licenses" windows
+# UNCENSORED's words, read from beside the game rather than built in (assets/uncensored/NOTICE.md).
+cp -R "$here/assets/uncensored" "$stage/uncensored"
 # Adding it to Steam as a non-Steam game, with its artwork (tools/steam).
 cp "$here/tools/steam/add-to-steam.ps1" "$here/tools/steam/Add to Steam.bat" "$stage/"
 cp -R "$here/assets/steam" "$stage/steam"
