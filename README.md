@@ -206,6 +206,8 @@ says how to turn it off. The details, and every setting, are in
   up and what the submodule patches change
 * [docs/modding.md](docs/modding.md): installing (only from people you trust) and making code mods
 * [docs/memory-layout.md](docs/memory-layout.md): the TLB layout
+* [docs/scenes.md](docs/scenes.md): every scene number with its chapter and
+  sub-chapters
 * [docs/rsp-microcode.md](docs/rsp-microcode.md): graphics and audio microcode
 * [docs/online-play.md](docs/online-play.md): playing MULTI online: hosting,
   joining, join codes, port forwarding and firewalls

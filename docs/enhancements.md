@@ -389,6 +389,17 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   another build is loaded, and the log says so. The save is played on a
   copy, `saves/debug/<report>.bin`, until the game is closed, so the
   player's own save is not touched (saves made meanwhile go to the copy).
+* LOAD SCENE: a SCENE number, 0 to 68, with its chapter beside it, and an
+  ENTRANCE; GO has the game change to that scene as one of its own exits
+  would (`func_1501C730`), keeping Conker and the game's progress as they
+  are. Only in a game of your own (not on the title, in MULTI or online).
+  It is for looking around, the slots that hold no scene included (they say
+  EMPTY SLOT): seven of those crash the game loaded as they are. LEVEL FROM
+  names a real scene to load instead, with the slot's contents in place of
+  its own (its entrances, triggers, pickups, characters, props, paths and
+  nav graph, and no scripts), to see what a slot without a level still
+  holds; CHARACTERS OFF leaves the characters out. What each slot holds and
+  which scene suits it is in [scenes.md](scenes.md#empty-slots).
 
 The settings last until the game is closed. `CONKER_DEBUG_MENU=0` turns it off.
 
