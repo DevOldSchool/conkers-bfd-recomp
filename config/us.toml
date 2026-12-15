@@ -117,6 +117,15 @@ func = "func_15015E80"
 before_vram = 0x15015E80
 text = "{ void conker_display_list_room(uint8_t*, recomp_context*); conker_display_list_room(rdram, ctx); }"
 
+# func_1502AC88 looks an entry up in an asset directory ($a0 the directory's ROM address, $a1 the
+# entry). The debug menu's LOAD SCENE can load a real scene with the contents of a slot that has
+# no level of its own (LEVEL FROM): the entry asked for is changed to the slot's. See
+# conker_scene_borrow in src/enhancements/debug_menu/debug_menu.cpp.
+[[patches.hook]]
+func = "func_1502AC88"
+before_vram = 0x1502AC88
+text = "{ void conker_scene_borrow(uint8_t*, recomp_context*); conker_scene_borrow(rdram, ctx); }"
+
 # func_80004250 walks the heap once a frame; check the list first and report damage (a write past
 # the end of a block) before the walk follows it. See src/runtime/heap_check.cpp.
 [[patches.hook]]
@@ -645,7 +654,8 @@ before_vram = 0x15093AD8
 text = "{ uint32_t conker_widescreen_timer_x(uint8_t*, uint32_t); ctx->r5 = (gpr)(int32_t)conker_widescreen_timer_x(rdram, (uint32_t)ctx->r5); }"
 
 # In widescreen the intro (scene 0x21) does not draw Conker while he waits for his cue just past
-# the right edge of the 4:3 view, nor what he holds: func_1502C974, which draws an actor, and
+# the right edge of the 4:3 view, nor what he holds, and Gregg's lesson (scene 0x22) does not draw
+# the microphone he throws once it lies there too: func_1502C974, which draws an actor, and
 # func_150311C4, which draws an attachment (the chainsaw, a glove) on its parent actor, return
 # their display list pointer unchanged. See src/enhancements/display_options/widescreen_intro.cpp.
 # Both also start with the object inspector's draw tags (below).
