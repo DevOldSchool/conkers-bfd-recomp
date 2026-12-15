@@ -654,7 +654,8 @@ before_vram = 0x15093AD8
 text = "{ uint32_t conker_widescreen_timer_x(uint8_t*, uint32_t); ctx->r5 = (gpr)(int32_t)conker_widescreen_timer_x(rdram, (uint32_t)ctx->r5); }"
 
 # In widescreen the intro (scene 0x21) does not draw Conker while he waits for his cue just past
-# the right edge of the 4:3 view, nor what he holds: func_1502C974, which draws an actor, and
+# the right edge of the 4:3 view, nor what he holds, and Gregg's lesson (scene 0x22) does not draw
+# the microphone he throws once it lies there too: func_1502C974, which draws an actor, and
 # func_150311C4, which draws an attachment (the chainsaw, a glove) on its parent actor, return
 # their display list pointer unchanged. See src/enhancements/display_options/widescreen_intro.cpp.
 # Both also start with the object inspector's draw tags (below).

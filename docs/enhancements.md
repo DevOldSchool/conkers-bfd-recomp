@@ -51,7 +51,8 @@ goes back to OPTIONS.
   view's HUD (score, ammo, radar and the aiming reticle) stays centred in its
   widened view, so the reticle is over the view's middle. In the
   intro, Conker is not drawn while he waits for his cue just past the edge of
-  the 4:3 view. Behind the pause menu the paused scene stays widescreen, but
+  the 4:3 view, and after the first death the microphone Gregg throws away is
+  not drawn once it lands there. Behind the pause menu the paused scene stays widescreen, but
   sharp: the game blurs only the 4:3 middle of the frame, so that blur is
   skipped in widescreen. Switching between the window and full screen while
   paused keeps the paused picture as it was, fitted to the new size; the new
