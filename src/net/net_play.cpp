@@ -2818,15 +2818,13 @@ std::string build_text() {
     return test != nullptr ? std::string(test) : std::string(kNetVersion) + mods_text();
 }
 std::string os_text() { return std::string(kOs) + "-" + kCpu; }
-// The hash of the ROM this game plays (an asset-only hack's differs from the US ROM's, and its assets
-// can change what a match does, so players must have the same one). The accepted hash is read each
-// time: librecomp may accept another ROM after the first ask. CONKER_NET_TEST_ROM=<hex> poses as another
-// ROM, the same way; it is read once, because the lobby and a rejoin set other variables while online
-// play runs, and getenv racing setenv is undefined.
+// CONKER_NET_TEST_ROM=<hex> poses as another ROM, the same way.
 uint64_t rom_hash() {
-    static const char* const test = std::getenv("CONKER_NET_TEST_ROM");
-    static const uint64_t test_hash = test != nullptr ? std::strtoull(test, nullptr, 16) : 0;
-    return test != nullptr ? test_hash : conker::accepted_rom_hash();
+    static const uint64_t hash = [] {
+        const char* test = std::getenv("CONKER_NET_TEST_ROM");
+        return test != nullptr ? std::strtoull(test, nullptr, 16) : conker::kUsRomHash;
+    }();
+    return hash;
 }
 
 // What the host tells the lobby's PROBE (the LAN list and JOIN): a session, how many play, and

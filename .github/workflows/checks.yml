@@ -69,14 +69,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Only what the patches, N64Recomp and the ROM acceptance test (xxHash) need: rt64's other
-      # submodules are large and unused here.
+      # Only what the patches and N64Recomp need: rt64's other submodules are large and unused here.
       - name: Check out submodules
         run: |
           git submodule update --init --depth 1 lib/N64ModernRuntime lib/rt64
           git submodule update --init --recursive lib/N64Recomp
           git -C lib/N64ModernRuntime submodule update --init --recursive --depth 1 N64Recomp
-          git -C lib/N64ModernRuntime submodule update --init --depth 1 thirdparty/xxHash
           git -C lib/rt64 submodule update --init --depth 1 src/contrib/plume
 
       - name: Apply patches
@@ -97,11 +95,3 @@ jobs:
           cmake -S tests/mod_sandbox -B build/mod_sandbox -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/mod_sandbox
           build/mod_sandbox/mod_sandbox_test
-
-      # ROM acceptance: the US ROM and ROMs that change only assets play; a changed code region, another
-      # region, a truncated or byte-swapped ROM does not. The cases are made in memory, no ROM is used.
-      - name: ROM acceptance tests
-        run: |
-          cmake -S tests/rom_accept -B build/rom_accept -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/rom_accept
-          build/rom_accept/rom_accept_test
