@@ -42,6 +42,7 @@ nlohmann::json display_options();
 nlohmann::json pause_save();
 nlohmann::json quit_game();  // src/enhancements/quit_game/quit_game.cpp
 nlohmann::json save_snapshots();
+nlohmann::json uncensored();  // src/enhancements/uncensored/uncensored.cpp
 nlohmann::json debug_menu();
 
 }  // namespace conker::status

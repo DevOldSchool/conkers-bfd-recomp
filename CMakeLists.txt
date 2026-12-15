@@ -216,6 +216,8 @@ add_executable(ConkersBadFurDayRecompiled
     src/enhancements/surround_default/surround_default.cpp
     src/enhancements/mp_characters/mp_characters.cpp
     src/enhancements/more_bots/more_bots.cpp
+    src/enhancements/mp3_streams/mp3_streams.cpp
+    src/enhancements/uncensored/uncensored.cpp
 )
 target_include_directories(ConkersBadFurDayRecompiled PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
@@ -293,11 +295,25 @@ void register_embedded_mods() {
 }
 ")
 target_sources(ConkersBadFurDayRecompiled PRIVATE ${CONKER_GENERATED_DIR}/embedded_mods.cpp)
+# UNCENSORED's generated words stay files beside the game, not built into it: their AI models'
+# licenses allow only non-commercial use (assets/uncensored/NOTICE.md). Copied next to the executable
+# here; the packaging scripts copy them into each package.
+add_custom_command(TARGET ConkersBadFurDayRecompiled POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets/uncensored"
+        "$<TARGET_FILE_DIR:ConkersBadFurDayRecompiled>/uncensored")
 # The JSON library the runtime ships (nlohmann/json), for debug reports.
 target_include_directories(ConkersBadFurDayRecompiled PRIVATE "${CONKER_GENERATED_DIR}"
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty")
 # The microcode runs once per audio frame on the audio thread; keep it optimised in Debug builds.
-set_source_files_properties("${CONKER_RSP_DIR}/aspMain.cpp" PROPERTIES COMPILE_OPTIONS "-O2;-w")
+# Each RSP DMA read is reported to UNCENSORED (src/enhancements/uncensored/rsp_dma_hook.hpp).
+set(conker_rsp_hook "${CMAKE_SOURCE_DIR}/src/enhancements/uncensored/rsp_dma_hook.hpp")
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(conker_rsp_include "/FI${conker_rsp_hook}")
+else()
+    set(conker_rsp_include "-include;${conker_rsp_hook}")
+endif()
+set_source_files_properties("${CONKER_RSP_DIR}/aspMain.cpp" PROPERTIES COMPILE_OPTIONS "-O2;-w;${conker_rsp_include}"
+    OBJECT_DEPENDS "${conker_rsp_hook}")
 
 # ---------------------------------------------------------------------------------------------
 # Renderer

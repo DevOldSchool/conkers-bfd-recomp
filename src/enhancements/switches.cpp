@@ -44,6 +44,7 @@ std::vector<Switch> all() {
         frame_rate(),
         smooth_motion(),
         my_view(),
+        uncensored(),
     };
 }
 

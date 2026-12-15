@@ -91,6 +91,7 @@ nlohmann::json enhancements(uint8_t* rdram) {
         enhancement("sharp_menus", "Sharper menus", sharp_menus, "CONKER_SHARP_MENUS", sharp_options),
         enhancement("pad_buttons", "Your pad's buttons", pad_buttons != "original", "CONKER_PAD_ICONS",
                     {{"pictures", pad_buttons}}),
+        uncensored(),
         debug_menu(),
     });
 }

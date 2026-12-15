@@ -87,6 +87,29 @@ func = "func_800095A0"
 before_vram = 0x100095D4
 text = "{ void osAiGetLength_recomp(uint8_t*, recomp_context*); void conker_audio_queued(uint8_t*, recomp_context*); uint64_t saved_v0 = ctx->r2; osAiGetLength_recomp(rdram, ctx); ctx->r3 = ctx->r2; ctx->r2 = saved_v0; conker_audio_queued(rdram, ctx); }"
 
+# func_151F2E88 (mp3_make_samples) queues the mixer's loads of the decoded MP3 stream. The hook runs
+# the function itself through a nested call, then notes those loads, so UNCENSORED can lay its words
+# over the samples as the RSP loads them. See src/enhancements/mp3_streams/mp3_streams.cpp.
+[[patches.hook]]
+func = "func_151F2E88"
+before_vram = 0x151F2E88
+text = "{ int conker_mp3_streams_inside(void); void conker_mp3_streams_wrap(uint8_t*, recomp_context*); if (!conker_mp3_streams_inside()) { conker_mp3_streams_wrap(rdram, ctx); return; } }"
+
+# func_1502460C runs a script's commands; at 0x150247A8 its open-a-speech-bubble command has the
+# text in $a0. UNCENSORED shows a censored subtitle with its words written out instead
+# (src/enhancements/uncensored/uncensored.cpp).
+[[patches.hook]]
+func = "func_1502460C"
+before_vram = 0x150247A8
+text = "{ void conker_uncensored_text(uint8_t*, recomp_context*); conker_uncensored_text(rdram, ctx); }"
+
+# __conker_audio_1263C (0x1001263C: stream, volume, pan) starts every dialogue stream. CONKER_UNCENSORED_PLAY swaps
+# which one, to check UNCENSORED's words without reaching their scene (uncensored.cpp).
+[[patches.hook]]
+func = "__conker_audio_1263C"
+before_vram = 0x1001263C
+text = "{ void conker_uncensored_swap_stream(uint8_t*, recomp_context*); conker_uncensored_swap_stream(rdram, ctx); }"
+
 # func_15015E80 sizes the frame display list buffers when a scene loads: more room for what this port
 # draws besides the game (src/fixes/display_list_room.cpp).
 [[patches.hook]]
@@ -699,11 +722,12 @@ text = "{ void conker_rumble_banner(uint8_t*, recomp_context*); conker_rumble_ba
 
 # Every sound effect starts in sndp_play_sound(player, sound, volume, flags); chosen sounds play a
 # haptic pattern on a DualSense. See src/enhancements/haptics/haptics.cpp; CONKER_SOUND_LOG=1 lists
-# the sounds as they start.
+# the sounds as they start. UNCENSORED first swaps the creature bleep for the creature's own chatter
+# (src/enhancements/uncensored/uncensored.cpp).
 [[patches.hook]]
 func = "sndp_play_sound"
 before_vram = 0x10017438
-text = "{ void conker_sound_started(uint8_t*, recomp_context*); void conker_my_view_play(uint8_t*, recomp_context*); conker_sound_started(rdram, ctx); conker_my_view_play(rdram, ctx); }"
+text = "{ void conker_uncensored_sound(uint8_t*, recomp_context*); void conker_sound_started(uint8_t*, recomp_context*); void conker_my_view_play(uint8_t*, recomp_context*); conker_uncensored_sound(rdram, ctx); conker_sound_started(rdram, ctx); conker_my_view_play(rdram, ctx); }"
 
 # Online "my view": the sounds as the local player hears them. The positional sound functions'
 # arguments are kept at their entries, each call to func_80010BE8 says which of them starts a sound,
