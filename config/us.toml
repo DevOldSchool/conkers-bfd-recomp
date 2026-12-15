@@ -665,10 +665,12 @@ text = "{ int conker_inspect_enter(uint8_t*, recomp_context*, uint32_t); if (con
 # rack's rails off the plane its posts' flat sides share, so they don't z-fight under RT64's float
 # depth; see src/fixes/weapon_rack.cpp. It also carries the Heist multiplayer map's alcove tunnel
 # ceiling on over a slit of background seen from the red corridor; see src/fixes/heist_alcove.cpp.
+# And it moves the pub table candle's two halves under its flame (scene 29, the boot intro); see
+# src/fixes/pub_candle.cpp.
 [[patches.hook]]
 func = "func_1510B958"
 before_vram = 0x1510B958
-text = "{ void conker_level_seams(uint8_t*, recomp_context*); conker_level_seams(rdram, ctx); void conker_weapon_rack(uint8_t*, recomp_context*); conker_weapon_rack(rdram, ctx); void conker_heist_alcove(uint8_t*, recomp_context*); conker_heist_alcove(rdram, ctx); }"
+text = "{ void conker_level_seams(uint8_t*, recomp_context*); conker_level_seams(rdram, ctx); void conker_weapon_rack(uint8_t*, recomp_context*); conker_weapon_rack(rdram, ctx); void conker_heist_alcove(uint8_t*, recomp_context*); conker_heist_alcove(rdram, ctx); void conker_pub_candle(uint8_t*, recomp_context*); conker_pub_candle(rdram, ctx); }"
 
 # In widescreen the game culls to the widened view rather than its 4:3 view: func_1501B22C, which
 # builds a camera's view planes, gets a horizontal field of view opened to the rendered picture's
