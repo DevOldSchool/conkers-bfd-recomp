@@ -1316,6 +1316,37 @@ func = "func_1515D130"
 before_vram = 0x1515D1B4
 text = "{ void conker_60fps_emitter_rate(uint8_t*, float*); conker_60fps_emitter_rate(rdram, &ctx->f10.fl); }"
 
+# "FOR MATURE AUDIENCES ONLY" (the first boot screen) zooms smoothly: func_151EBB50 queues it,
+# func_15043384 measures it (func_150428D4's width at 0xE4($sp)) and draws its shadow and itself with
+# the exact x in $a1, and func_150417AC notes each glyph's exact left edge ($f20) before rounding it.
+# After it is drawn (the hook at 0x150436B0 below) its glyph rectangles start on whole pixels with
+# their textures where the game put them, and RT64 draws them cut exactly at their textures' edges
+# (rt64-exact-rects.patch). See src/fixes/mature_zoom.cpp.
+[[patches.hook]]
+func = "func_151EBB50"
+before_vram = 0x151EBCE4
+text = "{ void conker_mature_zoom_queue(uint8_t*, recomp_context*); conker_mature_zoom_queue(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_15043384"
+before_vram = 0x15043588
+text = "{ void conker_mature_zoom_measured(uint8_t*, recomp_context*); conker_mature_zoom_measured(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_15043384"
+before_vram = 0x15043644
+text = "{ void conker_mature_zoom_draw(uint8_t*, recomp_context*, int); conker_mature_zoom_draw(rdram, ctx, 1); }"
+
+[[patches.hook]]
+func = "func_150417AC"
+before_vram = 0x150424D8
+text = "{ void conker_mature_zoom_glyph_left(uint8_t*, recomp_context*); conker_mature_zoom_glyph_left(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_15043384"
+before_vram = 0x150436A8
+text = "{ void conker_mature_zoom_draw(uint8_t*, recomp_context*, int); conker_mature_zoom_draw(rdram, ctx, 0); }"
+
 # HUD text a mod queues with flag 0x20 is placed from the left edge of the widened picture: RT64's
 # rect alignment is set around each run of such nodes as func_15043384 draws them ($s0 the node,
 # $s2 the display list; $v0 after func_150417AC). See src/enhancements/display_options/edge_text.cpp.
@@ -1327,7 +1358,7 @@ text = "{ void conker_edge_text_begin(uint8_t*, recomp_context*); conker_edge_te
 [[patches.hook]]
 func = "func_15043384"
 before_vram = 0x150436B0
-text = "{ void conker_edge_text_end(uint8_t*, recomp_context*); conker_edge_text_end(rdram, ctx); }"
+text = "{ void conker_mature_zoom_drawn(uint8_t*, recomp_context*); conker_mature_zoom_drawn(rdram, ctx); void conker_edge_text_end(uint8_t*, recomp_context*); conker_edge_text_end(rdram, ctx); }"
 
 # A cutscene skipped before its queued music has taken over leaves the old music playing (Mrs Bee's
 # hive cutscene). See src/fixes/music_skip.cpp.
