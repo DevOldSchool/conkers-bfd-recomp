@@ -1,5 +1,8 @@
 # How the uncensored audio was made
 
+**UNCENSORED is experimental.** Voice matching, pronunciation and timing
+vary between takes, especially in short multiplayer lines.
+
 UNCENSORED (docs/enhancements.md, "Uncensored") speaks the US game's bleeped
 words again. This is how the two files it ships were built, so they can be
 rebuilt or improved:

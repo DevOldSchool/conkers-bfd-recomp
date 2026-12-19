@@ -413,6 +413,10 @@ was. `CONKER_SURROUND_DEFAULT=0` keeps the stereo default.
 
 ## Uncensored
 
+**UNCENSORED is experimental and off by default.** Some replacement words
+may sound different from the surrounding voice, feel rushed or cut off early.
+Turn UNCENSORED off to hear the original US audio.
+
 UNCENSORED restores bleeped speech across the US game's story scenes,
 in-game character reactions and multiplayer taunts. It also restores the
 censored words in subtitles.
