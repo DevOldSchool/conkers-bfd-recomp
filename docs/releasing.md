@@ -49,6 +49,25 @@ position. Test updates by replacing the program files while keeping `recompdata`
 then continue the pause save. Launching directly should still use the standalone
 data folder. Mention the separate save locations in the first release notes.
 
+## Quiver
+
+Quiver can read the same profile. Its [launch code](https://github.com/QuiverLauncher/quiver-launcher/blob/0a21b00ac39dea8133a2f673e1dca668025ffdeb/apps/launcher/src-tauri/src/port_setup.rs)
+leaves ROM arguments to the catalogue. The headless test exercises the
+desktop environment, importing a ROM and restarting without a ROM argument.
+The settings tests cover the spaces around `=` that Quiver writes to INI files.
+
+For a release test in Quiver, use a fresh installation and a disposable save.
+Check that the game asks for a ROM if setup did not supply one. Change display
+mode, frame rate and volume from Quiver and check them in the game. Change
+one back in the game and reopen Quiver's settings. Save from the pause menu,
+update the installation and check that the same slot resumes.
+
+Check Quiver's Saves tab separately. Its [backup locations](https://github.com/QuiverLauncher/quiver-launcher/blob/0a21b00ac39dea8133a2f673e1dca668025ffdeb/apps/launcher/src-tauri/src/saves.rs)
+can differ from the profile's `saves` list. With cloud sync off, inspect a
+local backup and restore it to a test installation. Check for both
+`conker_us.bin` and `conker_us.resume` and exclude the ROM, logs and online
+keys. Select only `recompdata/conker-recomp-data/saves` if specifying a folder.
+
 ## Before packaging
 
 * Package from a clean, committed checkout: the version is `git describe --tags`, and a build with

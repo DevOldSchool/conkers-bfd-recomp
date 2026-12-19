@@ -58,6 +58,11 @@ jobs:
           c++ -std=c++20 -Isrc tests/texture_pack_paths.cpp -o "$RUNNER_TEMP/check-packs"
           (cd "$(mktemp -d)" && "$RUNNER_TEMP/check-packs")
 
+      - name: Check desktop and Quiver settings files
+        run: |
+          c++ -std=c++20 -Isrc tests/launcher_settings.cpp src/platform/audio.cpp src/platform/display_mode.cpp -o "$RUNNER_TEMP/check-settings"
+          (cd "$(mktemp -d)" && "$RUNNER_TEMP/check-settings")
+
       - name: Validate RecompLauncher profile
         run: |
           curl -fsSL --retry 3 https://raw.githubusercontent.com/elripalda/RecompLauncher/c40d8b92e564def884f0dfed844cb46809434935/docs/recomplauncher.schema.json -o "$RUNNER_TEMP/launcher-schema.json"

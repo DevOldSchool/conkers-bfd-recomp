@@ -88,7 +88,7 @@ jobs:
           cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=null
           cmake --build build/host
 
-      - name: Standalone and RecompLauncher startup
+      - name: Standalone, RecompLauncher and Quiver startup
         working-directory: recomp
         env:
           CONKER_ROM: ${{ github.workspace }}/assets/${{ secrets.ASSETS_ROM }}
