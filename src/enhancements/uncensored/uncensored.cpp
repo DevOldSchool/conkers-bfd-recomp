@@ -18,7 +18,9 @@
 #include "recomp.h"
 #include "librecomp/game.hpp"
 #include "runtime/game.hpp"
+#include "runtime/snapshot.hpp"
 #include "enhancements/switches.hpp"
+#include "net/net_play.hpp"
 #include "platform/process.hpp"
 
 
@@ -168,6 +170,13 @@ bool log_texts() {
 
 }  // namespace
 
+void conker::uncensored::register_snapshot_fields(uint8_t* rdram) {
+    // Snapshots only copy the first 4 MiB. Keep both the current bubbles (including any
+    // page breaks the game has already changed) and the destination of the next one.
+    snapshot::add("uncensored.text", rdram + (kTextRing & 0x1FFFFFFF), kTextCount * kTextSize);
+    snapshot::add("uncensored.next_text", &g_next_text, sizeof(g_next_text));
+}
+
 // Called at 0x150247A8 in func_1502460C, the script command that opens a speech bubble, with $a0 the
 // text it is about to show (the loaded script's own copy), $a1 the script slot * 4 and $t5 the text
 // index. A censored text is copied with each censor run written as its word, and $a0 points at the
@@ -299,7 +308,7 @@ extern "C" void conker_uncensored_swap_stream(uint8_t* /*rdram*/, recomp_context
         }
         return std::pair<int32_t, int32_t>{from, to};
     }();
-    if (swap.first >= 0 && static_cast<int32_t>(ctx->r4) == swap.first) {
+    if (swap.first >= 0 && !conker::net::active() && static_cast<int32_t>(ctx->r4) == swap.first) {
         ctx->r4 = swap.second;
     }
 }
@@ -392,7 +401,9 @@ const bool g_rom_hook = [] {
 }();
 }  // namespace
 
-bool conker::uncensored::enabled() { return g_enabled.load(std::memory_order_relaxed) && assets().present; }
+bool conker::uncensored::available() { return assets().present; }
+
+bool conker::uncensored::enabled() { return g_enabled.load(std::memory_order_relaxed) && available(); }
 
 const std::vector<conker::uncensored::Fill>* conker::uncensored::fills(uint32_t stream) {
     if (!enabled()) {
@@ -434,6 +445,6 @@ nlohmann::json conker::status::uncensored() {
 }
 
 conker::switches::Switch conker::switches::uncensored() {
-    // What this machine plays and shows. Story only: no multiplayer text or stream is changed.
-    return {"UNCENSORED", conker::uncensored::enabled, [](bool on) { g_enabled.store(on); }, true};
+    // The host controls this switch because subtitles and sample patches change game memory.
+    return {"UNCENSORED", conker::uncensored::enabled, [](bool on) { g_enabled.store(on); }};
 }

@@ -9,6 +9,7 @@
 #include <xmmintrin.h>
 #endif
 
+#include "enhancements/uncensored/uncensored.hpp"
 #include "funcs.h"
 #include "librecomp/mods.hpp"
 #include "ultramodern/ultramodern.hpp"
@@ -129,6 +130,7 @@ void on_init(uint8_t* rdram, recomp_context* /*ctx*/) {
         throw std::runtime_error("failed to install the 0x10000000 RDRAM alias");
     }
 
+    uncensored::register_snapshot_fields(rdram);
     std::span<const uint8_t> rom = recomp::get_rom();
     if (rom.size() < memory::kGameArchiveEnd) {
         throw std::runtime_error("ROM is too small to contain the game archive");

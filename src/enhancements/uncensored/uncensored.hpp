@@ -11,6 +11,10 @@
 namespace conker::uncensored {
 
 bool enabled();
+bool available();
+
+// The bubble can still point into the subtitle ring when a guest joins.
+void register_snapshot_fields(uint8_t* rdram);
 
 // One generated word: `length` samples (22050 Hz) replacing the stream's own from `start`. Both are
 // as the stream decodes offline (FFmpeg); overlaps() and overlay() move them to the game's own decode.

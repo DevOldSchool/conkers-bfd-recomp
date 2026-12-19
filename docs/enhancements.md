@@ -430,6 +430,10 @@ and each subtitle shows the word.
   (`assets/uncensored/samples.cup`), laid over the game's ROM reads. One
   taunt ("Get you a good …") keeps its bleep: no take said the word.
 
+Online, the host's UNCENSORED setting applies to everyone because subtitles
+and sound samples change game memory. If the host enables it, every player
+needs the word files. Leaving the session restores your own setting.
+
 The words ship as files beside the game, not inside it, because their AI
 models' licenses allow only non-commercial use (`assets/uncensored/NOTICE.md`):
 an `uncensored` folder next to the executable, or in the app's
