@@ -53,6 +53,21 @@ jobs:
       - name: Check documentation links
         run: python3 tools/check_links.py
 
+      - name: Check texture pack discovery and priority
+        run: |
+          c++ -std=c++20 -Isrc tests/texture_pack_paths.cpp -o "$RUNNER_TEMP/check-packs"
+          (cd "$(mktemp -d)" && "$RUNNER_TEMP/check-packs")
+
+      - name: Validate RecompLauncher profile
+        run: |
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/elripalda/RecompLauncher/c40d8b92e564def884f0dfed844cb46809434935/docs/recomplauncher.schema.json -o "$RUNNER_TEMP/launcher-schema.json"
+          python3 -m venv "$RUNNER_TEMP/launcher-check"
+          "$RUNNER_TEMP/launcher-check/bin/pip" install jsonschema==4.23.0
+          "$RUNNER_TEMP/launcher-check/bin/python" - "$RUNNER_TEMP/launcher-schema.json" <<'PYTHON'
+          import json, jsonschema, sys
+          jsonschema.validate(json.load(open("recomplauncher.json")), json.load(open(sys.argv[1])))
+          PYTHON
+
   lint:
     name: Lint tools
     runs-on: ubuntu-latest
@@ -61,7 +76,7 @@ jobs:
       - name: ruff
         run: pipx run --spec ruff==0.6.9 ruff check tools
       - name: shellcheck
-        run: shellcheck --severity=warning tools/*.sh
+        run: shellcheck --severity=warning tools/*.sh tools/linux/*.sh
 
   patches:
     name: Patches apply, N64Recomp builds, mod sandbox tests

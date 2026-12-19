@@ -43,6 +43,10 @@ void enter_data_folder() {
     if (error || !from_desktop()) {
         return;
     }
+    start_log(folder);
+}
+
+void start_log(const std::filesystem::path& folder) {
     // Nobody reads the console Windows opened for the game: close it, and log to a file instead.
     FreeConsole();
     crash_log::start_run(folder / "conker-recomp-data");

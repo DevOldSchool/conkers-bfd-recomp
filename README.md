@@ -47,6 +47,24 @@ settings, mods and logs:
 * Windows: `%LOCALAPPDATA%\ConkersBadFurDayRecompiled`
 * Linux: `~/.local/share/ConkersBadFurDayRecompiled`
 
+You can also use [RecompLauncher](https://recomplauncher.com/game/conkers-bfd-recomp).
+Choose your US ROM (`.z64`, `.v64` or `.n64`) in Easy Setup. The launcher's
+graphics, frame rate and volume controls edit the same settings you see in
+the game. Its folder buttons open your mods, texture packs, saves and logs.
+
+**Launcher and standalone saves are separate.** RecompLauncher keeps its own
+`recompdata/conker-recomp-data` in the installation and backs up the game save
+and pause resume points. If you previously played standalone or through an
+older launcher build, your progress may still be in the original data folder.
+To bring it across, close the game, back up both saves folders and copy
+`conker_us.bin` together with its matching `conker_us.resume` (if present)
+from `conker-recomp-data/saves` into the launcher's **Open Saves Folder**.
+Keep the pair together and avoid overwriting newer progress.
+
+**Before sharing logs**, review the individual log for personal details.
+The launcher's **Open Logs Folder** opens the game's full data folder, which
+also contains the stored ROM and saves. Never upload the whole folder.
+
 The builds are not signed by Apple or Microsoft, so the first start needs a
 step more:
 
@@ -55,10 +73,14 @@ step more:
 * Windows: before extracting, right-click the zip, choose Properties, tick
   Unblock and press OK. If SmartScreen still stops the game, choose More
   info, then Run anyway.
-* Linux: run `install.sh` in the folder to add the game to your applications.
+* Linux users can download the `.AppImage`, mark it executable in the file
+  manager and double-click it. Choose `amd64` for Intel, AMD and Steam Deck
+  or `arm64` for ARM PCs. If FUSE is unavailable, run the AppImage with
+  `--appimage-extract-and-run` or use the `.tar.gz` download. The tarball
+  includes `install.sh` to add the game to your applications.
 
-To play it from your Steam library (Steam Deck, Big Picture), run the Add to
-Steam script that comes with the game: see [docs/steam.md](docs/steam.md).
+To play from Steam, add the AppImage as a non-Steam game or use the Add to
+Steam script in the ZIP or tarball. See [docs/steam.md](docs/steam.md).
 
 An HD texture pack is available separately: see
 [conkers-bfd-hd-texture-pack](https://github.com/DevOldSchool/conkers-bfd-hd-texture-pack).

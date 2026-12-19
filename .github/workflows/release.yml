@@ -156,7 +156,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: package-linux-${{ matrix.arch }}
-          path: recomp/dist/*.tar.gz
+          path: |
+            recomp/dist/*.tar.gz
+            recomp/dist/*.AppImage
           retention-days: 3
           if-no-files-found: error
 

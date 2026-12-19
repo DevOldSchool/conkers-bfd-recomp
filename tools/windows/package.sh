@@ -83,6 +83,7 @@ stage="$dist/$name"
 echo "==> packaging $exe as dist/$name.zip"
 rm -rf "$stage" "$stage.zip" "$stage-pdb.zip"
 mkdir -p "$stage"
+cp "$here/recomplauncher.json" "$stage/"
 cp "$exe" "$stage/"
 for dll in "${dlls[@]}"; do
     cp "$build/$dll" "$stage/"
@@ -131,4 +132,5 @@ if [ -f "$build/ConkersBadFurDayRecompiled.pdb" ]; then
     echo "==> dist/$name-pdb.zip ($(du -h "$stage-pdb.zip" | cut -f1))"
 fi
 rm -rf "$stage"
+python3 "$here/tools/check_launcher_package.py" "$stage.zip"
 echo "==> dist/$name.zip ($(du -h "$stage.zip" | cut -f1))"

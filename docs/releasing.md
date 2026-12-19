@@ -20,6 +20,25 @@ give it back.
 
 The steps below are what the workflow runs, for making a package by hand.
 
+## RecompLauncher
+
+The desktop packaging scripts include `recomplauncher.json` beside the program
+and check both in the finished download. The regular checks validate the profile
+against a pinned upstream schema. The ROM workflow runs
+`CONKER_ROM=/path/to/us.z64 python3 tests/recomplauncher.py` with the headless build.
+
+For a player test, unpack the archive into a fresh folder. In RecompLauncher
+choose Settings > Developers > Developer Tools > Add a Build and pick the folder
+containing the manifest. Use Play, select a US ROM and check for a verified
+match. Change a setting in the launcher, play, save from the pause menu and
+quit. Check Again should see the changed setting and both save files. Files the
+player hasn't created yet can show as missing on a fresh installation.
+
+Keep the two entries in `saves` in order. RecompLauncher restores backups by
+position. Test updates by replacing the program files while keeping `recompdata`,
+then continue the pause save. Launching directly should still use the standalone
+data folder. Mention the separate save locations in the first release notes.
+
 ## Before packaging
 
 * Package from a clean, committed checkout: the version is `git describe --tags`, and a build with
@@ -94,10 +113,24 @@ tools/linux/build.sh [platform]
 
 builds in an Ubuntu 24.04 Docker container, for the machine Docker runs on unless a platform is
 given (`linux/amd64` or `linux/arm64`), into `build/linux-<arch>`, and packages
-`dist/Conkers-Bad-Fur-Day-Recompiled-<version>-linux-<arch>.tar.gz`. It needs `tools/regenerate.sh`
+`dist/Conkers-Bad-Fur-Day-Recompiled-<version>-linux-<arch>` as both
+`.tar.gz` and `.AppImage`. It needs `tools/regenerate.sh`
 to have been run first, and builds the speedrun mod on the host.
 
-The tarball carries its own SDL2 in `libs/` (built from source with `-DCONKER_BUNDLED_SDL2=ON`, so it
-needs only the C library and loads X11, Wayland and the sound system at run time), and runs on
-Ubuntu 24.04 or newer with a desktop, which brings GTK 3 and a Vulkan driver. Its `install.sh` adds
+Both packages carry SDL2 in `libs/` (built from source with `-DCONKER_BUNDLED_SDL2=ON`, so it
+needs only the C library and loads X11, Wayland and the sound system at run time), and run on
+Ubuntu 24.04 or newer with a desktop, which brings GTK 3 and a Vulkan driver. The tarball's `install.sh` adds
 the game to the desktop's applications with its icon, and `add-to-steam.sh` adds it to Steam.
+
+The host needs `curl` and `shasum`. `tools/linux/appimage.sh` downloads the matching
+[appimagetool](https://github.com/AppImage/appimagetool/releases/tag/1.9.1) and
+[type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
+into `build/appimage-tools` and checks their pinned SHA-256 digests on every build.
+The offline container packs the same staging tree as the tarball with an icon,
+desktop entry, runtime license and `AppRun`. RecompLauncher resolves the manifest's
+`.AppImage` entry to the installed name and runs the extracted `AppRun`.
+
+Packaging checks the embedded manifest and starts both the AppImage without FUSE
+and its unpacked entry point from another directory. Both runs deliberately use
+a missing ROM to check argument handling and log location without a GPU. Before
+release, also test a normal mounted launch on a Linux desktop with Vulkan.

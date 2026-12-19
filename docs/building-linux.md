@@ -63,7 +63,7 @@ The ROM is kept in `conker-recomp-data`, so later runs can leave it out.
 
 ## Packaging
 
-The release tarballs are built in Docker (`tools/linux/build.sh`); see
+The release tarballs and AppImages are built in Docker (`tools/linux/build.sh`). See
 [releasing.md](releasing.md).
 
 ## After pulling changes

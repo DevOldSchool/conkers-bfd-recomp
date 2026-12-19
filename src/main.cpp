@@ -519,6 +519,45 @@ int main(int argc, char** argv) {
     return status;
 }
 
+// Keep every relative write, including logs, in RecompLauncher's persistent directory.
+// Never fall back to standalone saves if the launcher gives us an unusable path.
+static bool enter_launch_folder(bool& launcher_managed) {
+#if defined(_WIN32)
+    const auto* managed = _wgetenv(L"RECOMPLAUNCHER_DATA");
+#else
+    const auto* managed = std::getenv("RECOMPLAUNCHER_DATA");
+#endif
+    launcher_managed = managed && *managed;
+    if (!launcher_managed) {
+#if CONKER_LAUNCH_UI
+        conker::launch::enter_data_folder();
+#endif
+        return true;
+    }
+
+    const std::filesystem::path folder(managed);
+    if (!folder.is_absolute()) {
+        std::fprintf(stderr, "[conker] RECOMPLAUNCHER_DATA must be an absolute path\n");
+        return false;
+    }
+    std::error_code error;
+    // The launcher has an Open Texture Packs Folder button even before a pack is installed.
+    std::filesystem::create_directories(folder / "conker-recomp-data" / "texture_packs", error);
+    if (!error) {
+        std::filesystem::current_path(folder, error);
+    }
+    if (error) {
+        std::fprintf(stderr, "[conker] cannot use RECOMPLAUNCHER_DATA: %s\n", error.message().c_str());
+        return false;
+    }
+#if CONKER_LAUNCH_UI
+    if (conker::launch::from_desktop()) {
+        conker::launch::start_log(folder);
+    }
+#endif
+    return true;
+}
+
 int run(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // keep log order intact if the game thread crashes
     // Registered first, so it runs last of the exit handlers (the online LEAVE, the router's port, the
@@ -541,12 +580,15 @@ int run(int argc, char** argv) {
     // data folder a launch may enter next.
     std::error_code launch_error;
     const std::filesystem::path launch_folder = std::filesystem::current_path(launch_error);
-#if CONKER_LAUNCH_UI
-    conker::launch::enter_data_folder();
+    bool launcher_managed = false;
+    if (!enter_launch_folder(launcher_managed)) {
+        return 2;
+    }
     if (std::filesystem::current_path(launch_error) != launch_folder) {
         conker::input_config::reload();
         conker::frame_input::reload_input_settings();
     }
+#if CONKER_LAUNCH_UI
     conker::crash_log::log_system_info();
     conker::launch::warn_if_emulated();
 #if defined(_WIN32)
@@ -636,7 +678,9 @@ int run(int argc, char** argv) {
     if (!rom_path.empty()) {
         const recomp::RomValidationError rom_result = recomp::select_rom(rom_path, conker::kGameId);
         if (rom_result != recomp::RomValidationError::Good) {
-            const std::string error = "ROM " + rom_path.string() + ": " + rom_error_name(rom_result);
+            // Launcher diagnostics can be shared with a crash report.
+            const std::string label = launcher_managed ? "ROM" : "ROM " + rom_path.string();
+            const std::string error = label + ": " + rom_error_name(rom_result);
             message_box(error.c_str());
             return 1;
         }
