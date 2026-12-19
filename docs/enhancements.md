@@ -413,22 +413,24 @@ was. `CONKER_SURROUND_DEFAULT=0` keeps the stereo default.
 
 ## Uncensored
 
-The US game bleeps 43 swears in its dialogue and draws the same words in its
-subtitles as flashing symbols. With UNCENSORED on, each bleep is spoken again
-and each subtitle shows the word.
+**UNCENSORED is experimental and off by default.** Some replacement words
+may sound different from the surrounding voice, feel rushed or cut off early.
+Turn UNCENSORED off to hear the original US audio.
 
-* The words are new recordings: an AI voice model (VoiceCraft) said each one
-  in its speaker's own voice, from the line around the bleep, and each was
-  fitted to exactly the bleep's length. So a line keeps its timing and its
-  lip-sync. Only these words ship with the game (`assets/uncensored/fills.cuf`,
-  about 22 seconds in all). The rest of every line is your ROM's own.
+UNCENSORED restores bleeped speech across the US game's story scenes,
+in-game character reactions and multiplayer taunts. It also restores the
+censored words in subtitles.
+
+* The dialogue pack contains 43 audio edits across 22 streams. The generated
+  words fit the original timing so lip-sync stays intact. The game reads the
+  rest of each line from your ROM.
 * The subtitles are the game's own texts. Each run of censor symbols is
   replaced by its word as the bubble opens (`src/enhancements/uncensored/subtitle_words.inc`).
-* The bleeped sound samples are spoken again too: the cog's lines and 17
-  multiplayer taunts and barks, made the same way (VoiceCraft or F5-TTS).
-  They ship as the changed parts of each sample only
-  (`assets/uncensored/samples.cup`), laid over the game's ROM reads. One
-  taunt ("Get you a good …") keeps its bleep: no take said the word.
+* The sound bank restores 21 short voice clips, including character
+  reactions, combat shouts and multiplayer taunts. The game applies the
+  changed frames from `assets/uncensored/samples.cup` as it reads the ROM.
+* In Barry + Co, a bat call replaces the looping censor tone. Other sound
+  effects continue to play normally.
 
 Online, the host's UNCENSORED setting applies to everyone because subtitles
 and sound samples change game memory. If the host enables it, every player

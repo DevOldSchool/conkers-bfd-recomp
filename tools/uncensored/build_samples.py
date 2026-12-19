@@ -4,9 +4,8 @@
 Some of the game's sound samples (bank 0x17 ADPCM: the cog's "fuck off", multiplayer taunts) have the
 bleep inside the sample. For each, a patched copy of the sample (16-bit WAV at the sample's own
 16 kHz, its bleep replaced by a generated word) is encoded back to N64 VADPCM with the sample's own
-codebook, and only the bytes that differ from the ROM's are kept: from the first changed frame to
-the frame after which the original bytes decode to (nearly) the original sound again. The game lays
-them over the sample as it reads it from the ROM (src/enhancements/uncensored).
+codebook. Only changed frames ship. Separate edits in the same sample may need separate
+patches. The game lays them over the sample as it reads it from the ROM (src/enhancements/uncensored).
 
 usage: build_samples.py <decomp>/scripts <audio extract dir> <us.z64> <out.cup> <sample>=<patched.wav> ...
 The extract dir is the decomp's `scripts/audio_assets.py extract` output for the same ROM.
@@ -57,6 +56,22 @@ def encode(pcm, coefficients, order, predictor_count, history):
     return bytes(out)
 
 
+def changed_runs(offset, original, edited):
+    """Yield contiguous runs of changed 9-byte VADPCM frames at absolute ROM offsets."""
+    if len(original) != len(edited) or len(original) % 9:
+        raise ValueError("Expected equally sized whole VADPCM frames")
+    start = None
+    for pos in range(0, len(original), 9):
+        if original[pos:pos + 9] != edited[pos:pos + 9]:
+            if start is None:
+                start = pos
+        elif start is not None:
+            yield offset + start, bytes(edited[start:pos])
+            start = None
+    if start is not None:
+        yield offset + start, bytes(edited[start:])
+
+
 def main(scripts, extract, rom_path, out_path, pairs):
     sys.path.insert(0, scripts)
     from audio_assets import _graph_decode_context, decode_n64_vadpcm
@@ -102,9 +117,10 @@ def main(scripts, extract, rom_path, out_path, pairs):
         end = frame + 1
         check = decode_n64_vadpcm(bytes(new), coefficients, order, count)
         err = max(abs(a - b) for a, b in zip(check, pcm))
-        patches.append((offset + first * 9, bytes(new[first * 9:end * 9])))
+        runs = list(changed_runs(offset, data, new))
+        patches.extend(runs)
         print(f"sample {index}: ROM 0x{offset:X}, frames {first}-{end - 1} of {len(data) // 9} "
-              f"({(end - first) * 9} bytes), largest encode error {err}")
+              f"({sum(len(part) for _, part in runs)} bytes), largest encode error {err}")
     with open(out_path, "wb") as f:
         f.write(b"CUS1" + struct.pack(">I", len(patches)))
         for offset, data in patches:

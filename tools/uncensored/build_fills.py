@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack the generated uncensored words into assets/uncensored/fills.cuf.
 
-Each fill is the AI-generated audio (VoiceCraft) that replaces one bleep in a US dialogue stream (bank
+Each fill is the generated audio that replaces one bleep in a US dialogue stream (bank
 0x16), already stretched to exactly the span it replaces, so the stream keeps its length and its
 lip-sync records. Only these spans are shipped: the game's own decode supplies the rest of each line
 (src/enhancements/uncensored).

@@ -1,5 +1,8 @@
 # How the uncensored audio was made
 
+**UNCENSORED is experimental.** Voice matching, pronunciation and timing
+vary between takes, especially in short multiplayer lines.
+
 UNCENSORED (docs/enhancements.md, "Uncensored") speaks the US game's bleeped
 words again. This is how the two files it ships were built, so they can be
 rebuilt or improved:
@@ -7,15 +10,29 @@ rebuilt or improved:
 | File | What it holds | Built by |
 |---|---|---|
 | `assets/uncensored/fills.cuf` | 43 words in 22 dialogue streams (bank 0x16, MP3) | `tools/uncensored/build_fills.py` |
-| `assets/uncensored/samples.cup` | 20 patched sound samples (bank 0x17, VADPCM): the cog's three lines and 17 multiplayer taunts and barks | `tools/uncensored/build_samples.py` |
+| `assets/uncensored/samples.cup` | 21 short voice clips covering character reactions, combat shouts and multiplayer taunts (bank 0x17, VADPCM) | `tools/uncensored/build_samples.py` |
 
-Only the new words ship, as files in an `uncensored` folder beside the game
-(see the licenses below). Every other sample comes from the player's own ROM.
+The `uncensored` folder contains short audio edits and the model notice.
+The rest of each line comes from the player’s US ROM. Reviewers selected
+takes by listening to each replacement in context.
 
-The words are AI-generated: a speech-editing model hears the line around a
-bleep, in the speaker's own voice, and regenerates only the bleeped span with
-the right word. Every take was picked by ear. A take that came out wrong, in
-the wrong voice, or as a whisper was thrown away.
+## Reviewed audio
+
+The current pack replaces 42 of the 43 earlier dialogue fills. Stream 047
+retains its previous fill. Stream 146 has no new fill. The middle shout in
+034 uses the original edit length. The extra 200 ms heard in the listening
+preview stays out of the game.
+
+The sound bank retains 11 earlier takes and includes 10 reviewed F5-TTS
+replacements. The model used clean US speech from the same character.
+Sample 770 uses the cog’s dialogue in stream 034 and starts its edit 33 ms
+before the tone to match the vowel. The original “off” remains intact.
+Sample 1303 replaces only the bleeped word. The game plays “explode”
+unchanged from the player’s US ROM.
+
+The tools below describe the original generation and packing workflow.
+Reproducing the exact reviewed files requires the selected audio and
+per-take timing, pitch and level adjustments.
 
 ## Tools
 
@@ -25,8 +42,8 @@ CPU only (Apple silicon, arm64). The scripts and Dockerfiles are in
 
 | Image | Dockerfile | Used for |
 |---|---|---|
-| `conker-voicecraft` | `docker/voicecraft.Dockerfile` | VoiceCraft speech editing (830M model): the dialogue streams, the cog and 5 samples |
-| `conker-f5` | `docker/f5.Dockerfile` | F5-TTS v1 Base speech editing: the other 12 samples |
+| `conker-voicecraft` | `docker/voicecraft.Dockerfile` | VoiceCraft speech editing (830M model): original dialogue and sample takes |
+| `conker-f5` | `docker/f5.Dockerfile` | F5-TTS v1 Base speech editing: dialogue and sound bank revisions |
 | `conker-whisper` | `docker/whisper.Dockerfile` | whisper.cpp small.en: checks a take says its word |
 | `conker-rubberband` | `docker/rubberband.Dockerfile` | Rubber Band: fits a stream take to the exact bleep length |
 
@@ -94,8 +111,8 @@ samples as the audio microcode loads them for the mixer
 
 ## Sound samples (`samples.cup`)
 
-The cog's "fuck off" lines and the multiplayer taunts are bank-0x17 VADPCM
-samples with the bleep baked in.
+The short voice clips in bank 0x17 have the bleep encoded directly in
+the VADPCM audio.
 
 1. **Extract.** The decomp's `scripts/audio_assets.py extract` writes every
    sample as a WAV. The WAVs say 22,050 Hz, but these samples play at about
@@ -113,7 +130,7 @@ samples with the bleep baked in.
    ran to the end of the clip. Once some lines were accepted, their takes became
    context for the same speaker's other lines.
 4. **Generate.**
-   - VoiceCraft (`vc_edit.py` with the clips) gave the cog's three lines and
+   - The original VoiceCraft run (`vc_edit.py` with the clips) gave the cog's three lines and
      samples 1061, 1254, 1257, 1261 and 1264.
    - For the rest, its takes drifted into a whisper instead of the speaker's
      raspy voice. F5-TTS did better: it fills the masked span at exactly its
@@ -140,11 +157,13 @@ samples with the bleep baked in.
 7. **Pack.** `build_samples.py` encodes each picked WAV with the sample's own
    codebook and keeps only the changed frames. It stops at the frame after which
    the original bytes decode to nearly the original sound again.
-   `tools/uncensored/voice/sample_picks.txt` lists the take used for each
-   sample. The game lays the patches over the sample as it reads it from the ROM.
+   Each patch stores the ROM offset, byte count and replacement VADPCM
+   frames. The game applies the patches in memory during ROM reads.
 
-Not fixed: sample 1250, "Get you a good …sucker". In every take, both models
-dropped the word "cock", so it keeps its bleep.
+The game handles Barry + Co separately. In US scene 1, sound 572 starts
+the looping tone. The hook substitutes the most recent bat call (116–119)
+within 90 video interrupts, falling back to call 116. Sound 4 is a separate
+effect and plays unchanged.
 
 ## Things that did not work
 
