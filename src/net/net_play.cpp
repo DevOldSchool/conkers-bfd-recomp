@@ -60,6 +60,7 @@
 #include "miniz.h"
 
 #include "enhancements/frame_rate/frame_rate.hpp"
+#include "enhancements/uncensored/uncensored.hpp"
 #include "platform/audio.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/process.hpp"
@@ -3361,6 +3362,14 @@ bool guest_connect() {
                     if (!b.ok || g_local_port < 1 || g_local_port >= kPorts || (g_ports & (1 << g_local_port)) == 0) {
                         std::fprintf(stderr, "[conker] net: the host's session could not be read\n");
                         set_place_message("The host's session could not be read.");
+                        return false;
+                    }
+                    // A missing word pack would silently leave the host's switch off on this guest.
+                    if (g_settings.find("\n# switch UNCENSORED=1\n") != std::string::npos &&
+                        !conker::uncensored::available()) {
+                        const char* reason = "Missing UNCENSORED files. Install them or ask the host to turn it off.";
+                        std::fprintf(stderr, "[conker] net: %s\n", reason);
+                        set_place_message(reason);
                         return false;
                     }
                     // In place the game here is not the session's (nor a fresh boot to replay it from):
