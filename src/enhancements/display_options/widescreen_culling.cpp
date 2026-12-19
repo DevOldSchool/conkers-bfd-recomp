@@ -1,10 +1,10 @@
 // What the game culls to its 4:3 view, culled to the widened view instead. Native helpers called
-// from the [[patches.hook]] snippets in config/us.toml (func_1501B22C, func_1510B958).
+// from the [[patches.hook]] snippets in config/us.toml (func_1501B22C, func_1510B958, func_151408A4).
 //
 // Widened, the picture showed holes at its sides where the game had left out what lay past the
 // edges of the 4:3 view: the green of the never-cleared frame buffer, or whatever was drawn there
-// before (scene 41, looking down from the ledge at the fenced yard). The game has two view tests,
-// both worked out from a camera's horizontal field of view in degrees (camera struct
+// before (scene 41, looking down from the ledge at the fenced yard). Two geometry tests are
+// worked out from a camera's horizontal field of view in degrees (camera struct
 // *D_800BE628 + 0x180 * index, +0x74; the vertical one is +0x78):
 //
 // * func_1501B22C builds the left and right view planes (+0x88..+0x9C) from it, and the top and
@@ -18,9 +18,11 @@
 // horizontal one is opened to the picture's rendered shape: tan(h/2) grows, and the x scale
 // shrinks, by the ratio of the rendered shape to the picture's 292:216. A little more is added for
 // the tests' coarse treatment of big spheres near the edges; culling a little wider than needed
-// only draws a little more. In 4:3 the game's tests are left as they are.
-// CONKER_WIDESCREEN_CULLING=0 keeps the 4:3 culling.
+// only draws a little more. In 4:3 these two geometry tests stay unchanged.
+// CONKER_WIDESCREEN_CULLING=0 keeps the 4:3 width. Glows use their size at every aspect ratio.
+#include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -74,6 +76,116 @@ extern "C" void conker_widescreen_culling_scale(uint8_t* /*rdram*/, recomp_conte
         return;
     }
     ctx->f4.fl /= widening * kMargin;
+}
+
+namespace {
+
+float read_float(uint8_t* rdram, gpr base, int offset) {
+    return std::bit_cast<float>(MEM_W(offset, base));
+}
+
+// func_151408A4 interpolates between two pairs of half-extents and scales both by +0x48.
+struct GlowSize {
+    float width;
+    float height;
+};
+
+GlowSize glow_size(uint8_t* rdram, gpr effect) {
+    const gpr glow = effect + 0x110;
+    const float scale = std::abs(read_float(rdram, glow, 0x48));
+    const auto extent = [&](int axis) {
+        return scale * std::max(std::abs(read_float(rdram, glow, axis)), std::abs(read_float(rdram, glow, axis + 8)));
+    };
+    return {extent(0), extent(4)};
+}
+
+}  // namespace
+
+// func_151408A4 rejects a glow when its projected centre crosses the original viewport.
+// The hanging lanterns in Spooky still have much of their glow in view at that point.
+// At the reject branch, keep the quad if its bounding sphere reaches the rendered view.
+// The game still builds the vertices and applies its normal facing and distance fades.
+extern "C" int conker_glow_overlaps_view(uint8_t* rdram, gpr sp, gpr camera, gpr effect) {
+    // func_15144CEC must have projected the centre successfully before $v0 holds the camera.
+    if (!MEM_W(0x88, sp)) {
+        return 0;
+    }
+
+    const auto read = [rdram](gpr base, int offset) { return read_float(rdram, base, offset); };
+    const auto [width, height] = glow_size(rdram, effect);
+    const float inverse_w = read(sp, 0x8C);
+    const float radius_sq = (width * width + height * height) * inverse_w * inverse_w;
+
+    // Use the same view-projection matrix and pixel mapping as func_15144CEC. For each
+    // missed edge, compare the centre's overshoot to the radius along that plane's normal.
+    const gpr matrix = static_cast<int32_t>(0x800D9D10) + 0x40 * MEM_BU(0x11F, sp);
+    const auto overlaps = [&](int axis, float widening) {
+        const float delta = read(sp, 0x98 + axis) - read(camera, 0x34 + axis);
+        const float half = read(camera, 0xC + axis);
+        const float edge = half * widening;
+        const float outside = std::abs(delta) - edge;
+        if (outside <= 0.0f) return true;
+
+        // Screen y runs downwards. The projection adds five pixels to each half-size.
+        const float pixels = std::copysign(half + 5.0f, axis == 0 ? delta : -delta);
+        float normal_sq = 0.0f;
+        for (int row = 0; row < 0x30; row += 0x10) {
+            const float component = pixels * read(matrix, row + axis) - edge * read(matrix, row + 12);
+            normal_sq += component * component;
+        }
+        return outside * outside <= radius_sq * normal_sq;
+    };
+    if (!overlaps(0, conker::display::culling_widening()) || !overlaps(4, 1.0f)) {
+        return 0;
+    }
+
+    // For depth-tested glows, 0x15140D24 and 0x15140D3C save these pixels for the next
+    // frame. Outside the buffer, 0x151413E0 substitutes 0x7FFF, which can fade a visible
+    // lantern to almost zero. Sample the nearest pixel in this view instead. The vertices
+    // are built from the world position, so the glow itself stays anchored to the lamp.
+    if (MEM_W(0x58, effect) & 0x10) {
+        const auto clamp_sample = [&](int offset, int bounds) {
+            const float low = read(camera, bounds);
+            const float high = read(camera, bounds + 4) - 1.0f;
+            if (low <= high) {
+                MEM_W(offset, sp) = std::bit_cast<int32_t>(std::clamp(read(sp, offset), low, high));
+            }
+        };
+        clamp_sample(0x98, 0x2C);
+        clamp_sample(0x9C, 0x24);
+    }
+    return 1;
+}
+
+// The depth test compares a single pixel with the centre of a glow, often inside
+// its fixture. In Gregg's close-up the swinging lantern's own face is up to 50
+// world units nearer than its centre. The original fixed tolerance of 30 depth
+// steps only covers a few world units there, so it fades out on every swing.
+//
+// For all depth-tested glows, allow half the shorter radius for the light source,
+// capped at 56 world units so a large halo cannot see through distant scenery.
+// At 0x15140D74, $f4 is clip Z / W and $f6 is 1 / W. Only the comparison uses
+// this depth. The glow's vertices and the pixel sampled stay unchanged.
+extern "C" void conker_glow_depth(uint8_t* rdram, recomp_context* ctx) {
+    constexpr gpr planes = static_cast<int32_t>(0x800D9B1C);
+    const float far_plane = read_float(rdram, planes, 0);
+    const float near_plane = read_float(rdram, planes, 4);
+    const float inverse_w = ctx->f6.fl;
+    if (!(far_plane > near_plane && near_plane > 0.0f && inverse_w > 0.0f)) {
+        return;
+    }
+
+    const auto [width, height] = glow_size(rdram, ctx->r16);
+    const float bias = std::min(0.5f * std::min(width, height), 56.0f);
+    if (!(bias > 0.0f)) {
+        return;
+    }
+
+    // Perspective depth is A - B / W. Subtract the change from W to W - bias,
+    // stopping at the near plane so the game's signed depth cannot wrap.
+    const float b = 2.0f * near_plane * far_plane / (far_plane - near_plane);
+    const float front_w = std::max(near_plane, 1.0f / inverse_w - bias);
+    ctx->f4.fl = std::max(-1.0f, ctx->f4.fl - b * (1.0f / front_w - inverse_w));
 }
 
 // The tiled sky: func_15110CFC puts four vertices in a frame's vertex buffer (D_800DBE88) for each

@@ -703,6 +703,19 @@ func = "func_1510B958"
 before_vram = 0x1510B9A0
 text = "{ void conker_widescreen_culling_scale(uint8_t*, recomp_context*); conker_widescreen_culling_scale(rdram, ctx); }"
 
+# A glow whose centre missed the viewport can still overlap it. Resume at the normal
+# draw path with the saved $t0 from 0x15140944. Leave failed projections alone.
+[[patches.hook]]
+func = "func_151408A4"
+before_vram = 0x151409D8
+text = "{ int conker_glow_overlaps_view(uint8_t*, gpr, gpr, gpr); if (conker_glow_overlaps_view(rdram, ctx->r29, ctx->r2, ctx->r16)) goto L_151409E4; }"
+
+# Keep the surface of a light fixture from occluding its own glow.
+[[patches.hook]]
+func = "func_151408A4"
+before_vram = 0x15140D74
+text = "{ void conker_glow_depth(uint8_t*, recomp_context*); conker_glow_depth(rdram, ctx); }"
+
 # The tiled sky (func_15111AF4 -> func_15110CFC) keeps the tiles that pass that x-scale test, so
 # widened it draws more of them than its vertex buffers hold: func_15000AD0 sizes them for a 4:3
 # view, 0x130 vertices ($a0 at 0x15000B6C), and the overflow ran into the next heap block (a crash
