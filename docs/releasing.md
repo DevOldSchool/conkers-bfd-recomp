@@ -12,6 +12,16 @@ requests merged since the last one (`.github/release.yml` groups them by label).
 tick "Set as a pre-release" for a beta (a tag such as `v0.1.0-beta.1`), and publish it. Run by hand,
 the workflow only builds: the packages are the run's artifacts, kept for 3 days.
 
+The draft includes `SHA256SUMS.txt` for the player ZIPs, Linux tarballs and AppImages,
+and the project's source tarball. CI creates and verifies it after collecting the
+packages. If you replace an asset in the draft, regenerate the list in a folder
+containing just those release files and upload the updated list with the replacement.
+
+```sh
+sha256sum *.zip *.tar.gz *.AppImage > SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt
+```
+
 The debug information (the macOS dSYM and the Windows `.pdb`s) is never attached to the release. It
 is kept with the run as the `debug-*` artifacts, which only the repository's collaborators can
 download, for 90 days. Copy them somewhere private and permanent for a release that goes out: a
@@ -19,6 +29,44 @@ build's debug information matches only that build, and building the same commit 
 give it back.
 
 The steps below are what the workflow runs, for making a package by hand.
+
+## RecompLauncher
+
+The desktop packaging scripts include `recomplauncher.json` beside the program
+and check both in the finished download. The regular checks validate the profile
+against a pinned upstream schema. The ROM workflow runs
+`CONKER_ROM=/path/to/us.z64 python3 tests/recomplauncher.py` with the headless build.
+
+For a player test, unpack the archive into a fresh folder. In RecompLauncher
+choose Settings > Developers > Developer Tools > Add a Build and pick the folder
+containing the manifest. Use Play, select a US ROM and check for a verified
+match. Change a setting in the launcher, play, save from the pause menu and
+quit. Check Again should see the changed setting and both save files. Files the
+player hasn't created yet can show as missing on a fresh installation.
+
+Keep the two entries in `saves` in order. RecompLauncher restores backups by
+position. Test updates by replacing the program files while keeping `recompdata`,
+then continue the pause save. Launching directly should still use the standalone
+data folder. Mention the separate save locations in the first release notes.
+
+## Quiver
+
+Quiver can read the same profile. Its [launch code](https://github.com/QuiverLauncher/quiver-launcher/blob/0a21b00ac39dea8133a2f673e1dca668025ffdeb/apps/launcher/src-tauri/src/port_setup.rs)
+leaves ROM arguments to the catalogue. The headless test exercises the
+desktop environment, importing a ROM and restarting without a ROM argument.
+The settings tests cover the spaces around `=` that Quiver writes to INI files.
+
+For a release test in Quiver, use a fresh installation and a disposable save.
+Check that the game asks for a ROM if setup did not supply one. Change display
+mode, frame rate and volume from Quiver and check them in the game. Change
+one back in the game and reopen Quiver's settings. Save from the pause menu,
+update the installation and check that the same slot resumes.
+
+Check Quiver's Saves tab separately. Its [backup locations](https://github.com/QuiverLauncher/quiver-launcher/blob/0a21b00ac39dea8133a2f673e1dca668025ffdeb/apps/launcher/src-tauri/src/saves.rs)
+can differ from the profile's `saves` list. With cloud sync off, inspect a
+local backup and restore it to a test installation. Check for both
+`conker_us.bin` and `conker_us.resume` and exclude the ROM, logs and online
+keys. Select only `recompdata/conker-recomp-data/saves` if specifying a folder.
 
 ## Before packaging
 
@@ -94,10 +142,24 @@ tools/linux/build.sh [platform]
 
 builds in an Ubuntu 24.04 Docker container, for the machine Docker runs on unless a platform is
 given (`linux/amd64` or `linux/arm64`), into `build/linux-<arch>`, and packages
-`dist/Conkers-Bad-Fur-Day-Recompiled-<version>-linux-<arch>.tar.gz`. It needs `tools/regenerate.sh`
+`dist/Conkers-Bad-Fur-Day-Recompiled-<version>-linux-<arch>` as both
+`.tar.gz` and `.AppImage`. It needs `tools/regenerate.sh`
 to have been run first, and builds the speedrun mod on the host.
 
-The tarball carries its own SDL2 in `libs/` (built from source with `-DCONKER_BUNDLED_SDL2=ON`, so it
-needs only the C library and loads X11, Wayland and the sound system at run time), and runs on
-Ubuntu 24.04 or newer with a desktop, which brings GTK 3 and a Vulkan driver. Its `install.sh` adds
+Both packages carry SDL2 in `libs/` (built from source with `-DCONKER_BUNDLED_SDL2=ON`, so it
+needs only the C library and loads X11, Wayland and the sound system at run time), and run on
+Ubuntu 24.04 or newer with a desktop, which brings GTK 3 and a Vulkan driver. The tarball's `install.sh` adds
 the game to the desktop's applications with its icon, and `add-to-steam.sh` adds it to Steam.
+
+The host needs `curl` and `shasum`. `tools/linux/appimage.sh` downloads the matching
+[appimagetool](https://github.com/AppImage/appimagetool/releases/tag/1.9.1) and
+[type 2 runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108)
+into `build/appimage-tools` and checks their pinned SHA-256 digests on every build.
+The offline container packs the same staging tree as the tarball with an icon,
+desktop entry, runtime license and `AppRun`. RecompLauncher resolves the manifest's
+`.AppImage` entry to the installed name and runs the extracted `AppRun`.
+
+Packaging checks the embedded manifest and starts both the AppImage without FUSE
+and its unpacked entry point from another directory. Both runs deliberately use
+a missing ROM to check argument handling and log location without a GPU. Before
+release, also test a normal mounted launch on a Linux desktop with Vulkan.

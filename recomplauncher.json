@@ -1,0 +1,245 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Conker's Bad Fur Day: Recompiled",
+  "repo": "DevOldSchool/conkers-bfd-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your US Conker's Bad Fur Day ROM (.z64, .v64 or .n64)",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "z64",
+            "v64",
+            "n64"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "NFUE"
+        ]
+      },
+      "dumps": [
+        {
+          "name": "USA (.z64)",
+          "size": 67108864,
+          "crc32": "ce8cc172"
+        },
+        {
+          "name": "USA (.v64)",
+          "size": 67108864,
+          "crc32": "6acdb3fc"
+        },
+        {
+          "name": "USA (.n64)",
+          "size": 67108864,
+          "crc32": "a88ec85b"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "ConkersBadFurDayRecompiled.exe",
+      "Conker's Bad Fur Day Recompiled.app",
+      "Conkers-Bad-Fur-Day-Recompiled.AppImage",
+      "ConkersBadFurDayRecompiled"
+    ],
+    "args": [
+      "{input:game}"
+    ]
+  },
+  "saves": [
+    "{data}/conker-recomp-data/saves/conker_us.bin",
+    "{data}/conker-recomp-data/saves/conker_us.resume"
+  ],
+  "config": [
+    {
+      "id": "display",
+      "format": "ini",
+      "new": { "mode": "fullscreen" },
+      "file": [{ "path": "{data}/conker-recomp-data/display.cfg" }]
+    },
+    {
+      "id": "frame_rate",
+      "format": "ini",
+      "new": { "fps": "30", "smooth": "0" },
+      "file": [{ "path": "{data}/conker-recomp-data/frame_rate.cfg" }]
+    },
+    {
+      "id": "audio",
+      "format": "ini",
+      "new": { "volume": "10" },
+      "file": [{ "path": "{data}/conker-recomp-data/audio.cfg" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "mode",
+      "label": "Display mode",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "mode": "fullscreen" },
+      "choices": [
+        { "label": "Windowed", "set": { "mode": "windowed" } },
+        { "label": "Borderless", "set": { "mode": "borderless" } },
+        { "label": "Fullscreen", "set": { "mode": "fullscreen" } }
+      ]
+    },
+    {
+      "id": "window_widescreen",
+      "label": "Windowed widescreen",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "window_widescreen": "0" },
+      "choices": [
+        { "label": "Off", "set": { "window_widescreen": "0" } },
+        { "label": "On", "set": { "window_widescreen": "1" } }
+      ]
+    },
+    {
+      "id": "screen_widescreen",
+      "label": "Fullscreen widescreen",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "screen_widescreen": "1" },
+      "choices": [
+        { "label": "Off", "set": { "screen_widescreen": "0" } },
+        { "label": "On", "set": { "screen_widescreen": "1" } }
+      ]
+    },
+    {
+      "id": "sharp",
+      "label": "Sharp text and menus",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "sharp": "1" },
+      "choices": [
+        { "label": "Off", "set": { "sharp": "0" } },
+        { "label": "On", "set": { "sharp": "1" } }
+      ]
+    },
+    {
+      "id": "sharp_distance",
+      "label": "Sharp distance",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "sharp_distance": "1" },
+      "choices": [
+        { "label": "Off", "set": { "sharp_distance": "0" } },
+        { "label": "On", "set": { "sharp_distance": "1" } }
+      ]
+    },
+    {
+      "id": "supersampling",
+      "label": "Supersampling",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "supersampling": "0" },
+      "choices": [
+        { "label": "Off", "set": { "supersampling": "0" } },
+        { "label": "On", "set": { "supersampling": "1" } }
+      ]
+    },
+    {
+      "id": "texture_packs",
+      "label": "Texture packs",
+      "group": "Graphics",
+      "in": "display",
+      "defaults": { "texture_packs": "1" },
+      "choices": [
+        { "label": "Off", "set": { "texture_packs": "0" } },
+        { "label": "On", "set": { "texture_packs": "1" } }
+      ]
+    },
+    {
+      "id": "fps",
+      "label": "Frame rate",
+      "group": "Performance",
+      "in": "frame_rate",
+      "defaults": { "fps": "30" },
+      "choices": [
+        { "label": "30 fps", "set": { "fps": "30" } },
+        { "label": "60 fps", "set": { "fps": "60" } }
+      ]
+    },
+    {
+      "id": "smooth",
+      "label": "Motion smoothing",
+      "group": "Performance",
+      "in": "frame_rate",
+      "defaults": { "smooth": "0" },
+      "choices": [
+        { "label": "Off", "set": { "smooth": "0" } },
+        { "label": "On", "set": { "smooth": "1" } }
+      ]
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "group": "Audio",
+      "in": "audio",
+      "defaults": { "volume": "10" },
+      "choices": [
+        { "label": "0", "set": { "volume": "0" } },
+        { "label": "1", "set": { "volume": "1" } },
+        { "label": "2", "set": { "volume": "2" } },
+        { "label": "3", "set": { "volume": "3" } },
+        { "label": "4", "set": { "volume": "4" } },
+        { "label": "5", "set": { "volume": "5" } },
+        { "label": "6", "set": { "volume": "6" } },
+        { "label": "7", "set": { "volume": "7" } },
+        { "label": "8", "set": { "volume": "8" } },
+        { "label": "9", "set": { "volume": "9" } },
+        { "label": "10", "set": { "volume": "10" } }
+      ]
+    }
+  ],
+  "folders": {
+    "mods": [
+      {
+        "path": "{data}/conker-recomp-data/mods"
+      }
+    ],
+    "textures": [
+      {
+        "path": "{data}/conker-recomp-data/texture_packs"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{data}/conker-recomp-data/saves"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/conker-recomp-data"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    },
+    {
+      "id": "textures",
+      "label": "Open Texture Packs Folder",
+      "open": "textures"
+    },
+    {
+      "id": "saves",
+      "label": "Open Saves Folder",
+      "open": "saves"
+    },
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ]
+}

@@ -83,6 +83,7 @@ stage="$dist/$name"
 echo "==> packaging $exe as dist/$name.zip"
 rm -rf "$stage" "$stage.zip" "$stage-pdb.zip"
 mkdir -p "$stage"
+cp "$here/recomplauncher.json" "$stage/"
 cp "$exe" "$stage/"
 for dll in "${dlls[@]}"; do
     cp "$build/$dll" "$stage/"
@@ -103,7 +104,7 @@ The game is not signed, so Windows blocks a downloaded copy: before extracting t
 right-click it, choose Properties and tick Unblock.
 
 Open ConkersBadFurDayRecompiled.exe. No ROM is included: the first time, it asks for your own
-US ROM (.z64) and keeps a copy, so it only asks once. Settings, saves, the ROM copy and
+US ROM (.z64, .v64 or .n64) and keeps a copy, so it only asks once. Settings, saves, the ROM copy and
 last-run.log are kept in %LOCALAPPDATA%\ConkersBadFurDayRecompiled\conker-recomp-data.
 
 To play it through Steam, quit Steam and double-click "Add to Steam.bat": the next time Steam
@@ -131,4 +132,5 @@ if [ -f "$build/ConkersBadFurDayRecompiled.pdb" ]; then
     echo "==> dist/$name-pdb.zip ($(du -h "$stage-pdb.zip" | cut -f1))"
 fi
 rm -rf "$stage"
+python3 "$here/tools/check_launcher_package.py" "$stage.zip"
 echo "==> dist/$name.zip ($(du -h "$stage.zip" | cut -f1))"

@@ -691,10 +691,15 @@ signs; the OPTIONS row turns the sharper text and menus off together.
 
 ## Texture packs
 
-RT64 replacement packs (a folder, `.rtz` or `.zip` with an `rt64.json`) in
-`conker-recomp-data/texture_packs` are loaded at start, in name order; where
-two replace the same texture, the later name wins, and any of them wins over
-the sharper text and menus and the redrawn N64 buttons. The Xbox, PlayStation
+At startup the game loads RT64 packs from two places in `conker-recomp-data`:
+
+1. `mods/` accepts `.rtz` files directly in the folder.
+2. `texture_packs/` accepts `.rtz`, `.zip` and unpacked folders with `rt64.json`.
+
+Packs load in filename order within each folder. When two packs replace the
+same texture, the last one wins, so `texture_packs/` takes priority over
+`mods/`. All user packs take priority over the sharper text and menus and
+the redrawn N64 buttons. The Xbox, PlayStation
 and keyboard button pictures go after the packs, so they still show which
 button to press with an HD pack on. `CONKER_TEXTURE_PACKS=0` loads none;
 the GRAPHICS page's TEXTURE PACKS row (and the debug menu's PACKS) turns them

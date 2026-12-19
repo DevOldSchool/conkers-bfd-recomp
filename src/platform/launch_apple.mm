@@ -32,6 +32,10 @@ void enter_data_folder() {
     if (error) {
         return;
     }
+    start_log(folder);
+}
+
+void start_log(const std::filesystem::path& folder) {
     crash_log::start_run(folder / "conker-recomp-data");
     const std::string log = (folder / "conker-recomp-data" / "last-run.log").string();
     std::freopen(log.c_str(), "w", stdout);

@@ -1,4 +1,5 @@
 #include "platform/audio.hpp"
+#include "platform/config_line.hpp"
 #include "platform/data_folder.hpp"
 
 #include "runtime/memory.hpp"
@@ -51,9 +52,9 @@ std::filesystem::path config_path() {
 void load_volume() {
     std::ifstream file(config_path());
     for (std::string line; std::getline(file, line);) {
-        const size_t equals = line.find('=');
-        if (equals != std::string::npos && line.substr(0, equals) == "volume") {
-            g_volume.store(std::clamp(std::atoi(line.c_str() + equals + 1), 0, kMaxVolume));
+        const auto [key, value] = conker::config_line(line);
+        if (key == "volume") {
+            g_volume.store(std::clamp(std::atoi(value.c_str()), 0, kMaxVolume));
         }
     }
 }

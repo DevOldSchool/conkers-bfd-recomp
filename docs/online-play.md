@@ -1,14 +1,24 @@
 # Playing online
 
-Up to four players can play MULTI on different machines, on the same network
-or over the internet, with Macs, Windows and Linux PCs in any mix. One player
-hosts and the others join. Every machine runs the whole game and only the
-controllers' input travels (about 3 KB a second each way), so everyone needs:
+Up to four players can play MULTI together on **Windows, macOS, Linux
+(including Steam Deck) and [PS5 (homebrew)](https://github.com/DevOldSchool/conkers-bfd-recomp-ps)**
+in any combination. One player hosts and the others join over the local
+network or the internet. Each machine runs the game locally and exchanges
+controller input during play (about 3 KB a second each way).
 
-* the same build of the game (the lobby says when one differs);
-* their own copy of the same ROM, Conker's Bad Fur Day (US);
-* no mods on: the lobby's RESTART WITHOUT MODS starts the game again without
-  them, for that run only.
+## Before you play
+
+Everyone needs their own US copy of *Conker's Bad Fur Day* and the same
+online version. Turn off code mods before hosting or joining. On desktop,
+**RESTART WITHOUT MODS** in the lobby disables them for one run.
+
+Desktop players should use the same release. PS5 releases have their own
+numbering. For example, [PS5 release 00.001.003](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/releases/tag/00.001.003)
+plays with [desktop release v0.1.3-beta.1](https://github.com/DevOldSchool/conkers-bfd-recomp/releases/tag/v0.1.3-beta.1).
+To check another PS5 release, open
+[`tools/ps5/main-version`](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/blob/00.001.003/tools/ps5/main-version)
+at that release's tag in the PS5 repository. The first value is the desktop
+version to use.
 
 **Join only hosts you trust.** When you join, the host sends its whole game to
 your machine and yours plays on from it. The game checks what it gets so that
@@ -17,16 +27,26 @@ happen inside your match.
 
 ## The lobby
 
-On the title, go through the **MULTI** door and press Start on any barrel (or
-start the game with `--net-lobby`). Controller 1 or the keyboard steers it.
-Set your **NAME** first; otherwise you are "Player". Other players see your
+On the title screen, go through the **MULTI** door and press Start on any
+barrel. Use controller 1 to navigate. On desktop you can also use the
+keyboard or start the game with `--net-lobby`.
+Set your **NAME** first or you will appear as "Player". Other players see your
 pad as its make and model only, never its name.
 
 ### Hosting
 
-Press **HOST A GAME**. The game listens on UDP port 37800 and asks your router
-to open it (UPnP or NAT-PMP); the lobby says whether that worked. It lists
-**join codes** to hand out (**COPY JOIN CODE** copies the first):
+Press **HOST A GAME**. The game listens on UDP port 37800. If everyone is
+on the same local network, skip port forwarding and use **This network**.
+
+For internet play, desktop builds ask the router to open the port using
+UPnP or NAT-PMP. The lobby shows whether that worked. **PS5 hosts** need
+to [forward UDP 37800 manually](#when-others-cannot-reach-the-host) for
+incoming IPv4 connections through a NAT router. If a desktop player can
+open the port automatically, they can host instead. A PS5 joining their
+game needs no port forwarding.
+
+Share the appropriate **join code** with the other players. On desktop,
+**COPY JOIN CODE** copies the first one.
 
 * **Internet**: your router's outside address, once the port is open;
 * **IPv6**: this machine's IPv6 address, if it has one;
@@ -38,7 +58,8 @@ secret, but a guest that joins by code refuses any other machine answering in
 your place. When everyone is in, press **START**; you, as player 1, choose the
 MULTI mode as on a console, and the others press Start on the join screen.
 **REMOVE P2** (and so on) sends a player out of the lobby. Leaving the lobby
-or quitting closes the router's port again.
+or quitting removes an automatic port mapping. If you forwarded the port
+by hand, remove the rule yourself when you no longer need it.
 
 ### Joining
 
@@ -75,9 +96,9 @@ the others' game does not wait for you, and comes down again when the link
 recovers. The game does not stop for a player who is coming back either: they
 join in once their machine has caught up.
 
-To leave, press the debug menu's key (Back on a pad, `` ` `` on the keyboard)
-and choose **LEAVE THE SESSION**: your own game comes back as it was before
-the session.
+To leave, open the debug menu (L3 and R3 together on PS5, Back on a desktop
+pad or `` ` `` on the keyboard) and choose **LEAVE THE SESSION**. Your own
+game comes back as it was before the session.
 
 ## When others cannot reach the host
 

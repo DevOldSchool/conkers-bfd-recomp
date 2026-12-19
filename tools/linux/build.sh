@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build ConkersBadFurDayRecompiled for Linux in a Docker container (tools/linux/Dockerfile) and package it as
-# dist/Conkers-Bad-Fur-Day-Recompiled-<version>-linux-<arch>.tar.gz.
+# both a tarball and an AppImage under dist/.
 #
 #   tools/linux/build.sh [platform]    (default: the Docker host's, linux/arm64 on Apple silicon)
 #
@@ -47,9 +47,10 @@ fi
 
 name="Conkers-Bad-Fur-Day-Recompiled-$version-linux-$arch"
 stage="$here/dist/$name"
-echo "==> packaging dist/$name.tar.gz"
+echo "==> packaging dist/$name.tar.gz and AppImage"
 rm -rf "$stage" "$stage.tar.gz"
 mkdir -p "$stage"
+cp "$here/recomplauncher.json" "$stage/"
 cp "$here/$build/ConkersBadFurDayRecompiled" "$stage/ConkersBadFurDayRecompiled"
 # Its own SDL2 (CONKER_BUNDLED_SDL2), found through the game's $ORIGIN/libs run path.
 cp -R "$here/$build/libs" "$stage/libs"
@@ -102,7 +103,7 @@ Add the game to your applications, with its icon:
 
     ./install.sh
 
-and start it from there. No ROM is included: the first time, it asks for your own US ROM (.z64)
+and start it from there. No ROM is included: the first time, it asks for your own US ROM (.z64, .v64 or .n64)
 and keeps a copy, so it only asks once. Settings, saves, the ROM copy and last-run.log (the log
 when it was started from the desktop) are kept in ~/.local/share/ConkersBadFurDayRecompiled/conker-recomp-data.
 If the game crashes or will not start, open it again: it says so and shows the log to attach to a
@@ -122,5 +123,7 @@ if [ "$(uname)" = Darwin ] && tar --version 2> /dev/null | grep -q bsdtar; then
 fi
 # shellcheck disable=SC2086
 COPYFILE_DISABLE=1 tar $tar_flags -C "$here/dist" -czf "$stage.tar.gz" "$name"
-rm -rf "$stage"
+python3 "$here/tools/check_launcher_package.py" "$stage.tar.gz"
 echo "==> dist/$name.tar.gz ($(du -h "$stage.tar.gz" | cut -f1))"
+"$here/tools/linux/appimage.sh" "$stage" "$arch"
+rm -rf "$stage"
