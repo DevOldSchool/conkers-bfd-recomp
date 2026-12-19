@@ -12,6 +12,16 @@ requests merged since the last one (`.github/release.yml` groups them by label).
 tick "Set as a pre-release" for a beta (a tag such as `v0.1.0-beta.1`), and publish it. Run by hand,
 the workflow only builds: the packages are the run's artifacts, kept for 3 days.
 
+The draft includes `SHA256SUMS.txt` for the player ZIPs, Linux tarballs and AppImages,
+and the project's source tarball. CI creates and verifies it after collecting the
+packages. If you replace an asset in the draft, regenerate the list in a folder
+containing just those release files and upload the updated list with the replacement.
+
+```sh
+sha256sum *.zip *.tar.gz *.AppImage > SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt
+```
+
 The debug information (the macOS dSYM and the Windows `.pdb`s) is never attached to the release. It
 is kept with the run as the `debug-*` artifacts, which only the repository's collaborators can
 download, for 90 days. Copy them somewhere private and permanent for a release that goes out: a

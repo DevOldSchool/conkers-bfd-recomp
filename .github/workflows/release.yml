@@ -261,6 +261,11 @@ jobs:
           path: packages
           pattern: package-*
           merge-multiple: true
+      - name: Generate and verify release checksums
+        working-directory: packages
+        run: |
+          sha256sum *.zip *.tar.gz *.AppImage > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
