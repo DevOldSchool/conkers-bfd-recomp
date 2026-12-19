@@ -1,0 +1,179 @@
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -6,6 +6,9 @@
+ 
+ #include "../include/rt64_extended_gbi.h"
+ #include "rhi/rt64_render_hooks.h"
++
++// A G_SPNOOP with this in its low 24 bits turns exact textured rects (RDP::exactRects) on (w1 1) or off (w1 0).
++#define RT64_EXACT_RECTS 0x3C7A11
+ 
+ namespace RT64 {
+     namespace GBI_EXTENDED {
+@@ -344,6 +347,9 @@
+             else if (magicNumber == RT64_DRAW_TAG_POP) {
+                 state->popDrawTag();
+             }
++            else if (magicNumber == RT64_EXACT_RECTS) {
++                state->rdp->exactRects = ((*dl)->w1 != 0);
++            }
+             else if (magicNumber == RT64_HOOK_MAGIC_NUMBER) {
+                 uint32_t hookValue = (*dl)->p1(0, 28);
+                 uint32_t hookOp = (*dl)->p1(28, 4);
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -96,6 +96,11 @@
+ 
+         // The sides of the scissor a textured rect reaches past (rect.extendEdgeRects): bit 0 left, bit 1 right.
+         uint8_t rectEdgeExtend;
++
++        // A rect placed at its exact edges (RDP::exactRects): left, top, right and bottom in native pixels,
++        // ends past a clamped tile's edge cut off, instead of the whole pixels it covers.
++        bool rectExact;
++        float rectExactEdges[4];
+         uint8_t textureOn;
+         uint8_t textureTile;
+         uint8_t textureLevels;
+diff --git a/src/hle/rt64_interpreter.cpp b/src/hle/rt64_interpreter.cpp
+--- a/src/hle/rt64_interpreter.cpp
++++ b/src/hle/rt64_interpreter.cpp
+@@ -159,6 +159,7 @@
+ 
+         state->dlCpuProfiler.start();
+         state->rdp->resetLoadBudget();
++        state->rdp->exactRects = false;  // a list cut short does not leave it on for the next
+         state->beginDrawTags(dlStartAdddress);
+ 
+         // Update the state with the current display list address.
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1378,6 +1378,9 @@
+         drawCall.scissorAspect = extended.global.scissorAspect;
+         drawCall.rectEdgeExtend = pendingRectEdgeExtend;
+         pendingRectEdgeExtend = 0;
++        drawCall.rectExact = pendingExact;
++        std::copy(std::begin(pendingExactEdges), std::end(pendingExactEdges), std::begin(drawCall.rectExactEdges));
++        pendingExact = false;
+ 
+         if (flushedState) {
+             state->loadDrawState();
+@@ -1418,6 +1421,14 @@
+         float v1 = ult / 32.0f + vFractionOffset;
+         float u2 = lrs / 32.0f;
+         float v2 = lrt / 32.0f + vFractionOffset;
++        if (drawCall.rectExact) {
++            // The texture at the exact edges: (uls, ult) at the rect's given corner, a step a pixel from there.
++            const float *edges = drawCall.rectExactEdges;
++            u1 = uls / 32.0f + (edges[0] - ulx / 4.0f) * dsdx / 1024.0f;
++            v1 = ult / 32.0f + (edges[1] - uly / 4.0f) * dtdy / 1024.0f;
++            u2 = uls / 32.0f + (edges[2] - ulx / 4.0f) * dsdx / 1024.0f;
++            v2 = ult / 32.0f + (edges[3] - uly / 4.0f) * dtdy / 1024.0f;
++        }
+         triTcFloats.emplace_back(u1);
+         triTcFloats.emplace_back(v1);
+         triTcFloats.emplace_back(flip ? u1 : u2);
+@@ -1494,7 +1505,7 @@
+         // keep their exact edges. Extended GBI rects are placed by the application and keep theirs too.
+         const bool regularRect = (extAlignment.leftOrigin == G_EX_ORIGIN_NONE) && (extAlignment.rightOrigin == G_EX_ORIGIN_NONE);
+         const bool spriteTile = (tiles[tile].fmt == G_IM_FMT_RGBA) && (tiles[tile].siz == G_IM_SIZ_32b);
+-        if (!usesCopyMode && regularRect && spriteTile && (lrx > ulx) && (lry > uly)) {
++        if (!usesCopyMode && regularRect && spriteTile && !exactRects && (lrx > ulx) && (lry > uly)) {
+             // Across the rect the coordinate is S (T when flipped), down it T (S when flipped); 10.5 fixed point, the
+             // steps 5.10 per pixel, so a step times quarter pixels is >> 7. The tile spans its low edge to past its last
+             // texel, in the same units.
+@@ -1549,7 +1560,7 @@
+         pendingRectEdgeExtend = 0;
+         const FixedRect &edgeScissor = scissorRectStack[scissorStackSize - 1];
+         const bool regularAlignment = (extAlignment.leftOrigin == G_EX_ORIGIN_NONE) && (extAlignment.rightOrigin == G_EX_ORIGIN_NONE);
+-        if (state->ext.enhancementConfig->rect.extendEdgeRects && !usesCopyMode && !flip && regularAlignment && !edgeScissor.isNull() && ((tiles[tile].cms & G_TX_CLAMP) || (tiles[tile].masks == 0))) {
++        if (state->ext.enhancementConfig->rect.extendEdgeRects && !exactRects && !usesCopyMode && !flip && regularAlignment && !edgeScissor.isNull() && ((tiles[tile].cms & G_TX_CLAMP) || (tiles[tile].masks == 0))) {
+             // A rect reaching one side of the scissor, whose texture there is not at the tile's edge, was cut off by the game
+             // at the screen's edge (a speech bubble or a cloud partly off screen): it is drawn on to the tile's edge, so the
+             // rest of it shows in the wider picture. Past the tile's edge it carries on only when the tile's column there is
+@@ -1616,6 +1627,34 @@
+             }
+         }
+ 
++        pendingExact = false;
++        if (exactRects && !usesCopyMode && !flip && regularRect && (dsdx > 0) && (dtdy > 0) && (lrx > ulx) && (lry > uly)) {
++            // The rect's own edges, cut where the texture of a clamped tile ends: S (T) runs from uls (ult) at
++            // the left (top) edge, 10.5 texels, by dsdx (dtdy) 5.10 texels a pixel.
++            const LoadTile &exactTile = tiles[tile];
++            float left = ulx / 4.0f, top = uly / 4.0f, right = lrx / 4.0f, bottom = lry / 4.0f;
++            const float sPerPixel = dsdx / 1024.0f, tPerPixel = dtdy / 1024.0f;
++            if (exactTile.cms & G_TX_CLAMP) {
++                const float s0 = uls / 32.0f, sLow = exactTile.uls / 4.0f, sHigh = exactTile.lrs / 4.0f + 1.0f;
++                left = std::max(left, ulx / 4.0f + (sLow - s0) / sPerPixel);
++                right = std::min(right, ulx / 4.0f + (sHigh - s0) / sPerPixel);
++            }
++
++            if (exactTile.cmt & G_TX_CLAMP) {
++                const float t0 = ult / 32.0f, tLow = exactTile.ult / 4.0f, tHigh = exactTile.lrt / 4.0f + 1.0f;
++                top = std::max(top, uly / 4.0f + (tLow - t0) / tPerPixel);
++                bottom = std::min(bottom, uly / 4.0f + (tHigh - t0) / tPerPixel);
++            }
++
++            if ((right > left) && (bottom > top)) {
++                pendingExact = true;
++                pendingExactEdges[0] = left;
++                pendingExactEdges[1] = top;
++                pendingExactEdges[2] = right;
++                pendingExactEdges[3] = bottom;
++            }
++        }
++
+         drawRect(ulx, uly, lrx, lry, uls, ult, dsdx, dtdy, flip, extAlignment);
+     }
+ 
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -75,6 +75,13 @@
+ 
+         // Which sides of the scissor the next rect reaches past (rect.extendEdgeRects): bit 0 left, bit 1 right.
+         uint8_t pendingRectEdgeExtend = 0;
++
++        // Textured rects are drawn at their exact edges while a display list turns this on (the RT64_EXACT_RECTS
++        // no-op): sub-pixel left and right, top and bottom, and not past the edges of a clamped tile, so text
++        // that grows or moves by less than a pixel does not step a pixel at a time. The next rect's edges.
++        bool exactRects = false;
++        bool pendingExact = false;
++        float pendingExactEdges[4] = {};
+         uint64_t tileReplacementHashes[RDP_TILES] = {};
+ 
+         struct {
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -114,6 +114,7 @@
+         drawCall.rectRightOrigin = G_EX_ORIGIN_NONE;
+         drawCall.rectAspect = G_EX_ASPECT_AUTO;
+         drawCall.rectEdgeExtend = 0;
++        drawCall.rectExact = false;
+         drawCall.scissorRect.reset();
+         drawCall.scissorMode = 0;
+         drawCall.scissorLeftOrigin = G_EX_ORIGIN_NONE;
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1829,6 +1829,17 @@
+                             }
+ 
+                             RenderViewport viewportRect = convertViewportRect(call.callDesc.rect, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, horizontalMisalignment, call.callDesc.rectLeftOrigin, call.callDesc.rectRightOrigin);
++                            if (call.callDesc.rectExact && regularOrigins) {
++                                // At its exact edges, about the middle as the rect's whole pixels are. Not rounded to the
++                                // target's pixels: the texture spans the edges exactly, and the viewport places it so.
++                                const float *edges = call.callDesc.rectExactEdges;
++                                const float middle = float(p.fbWidth) / 2.0f;
++                                const float left = (middle + (edges[0] - middle) * invRatioScale) * p.resolutionScale.x;
++                                const float right = (middle + (edges[2] - middle) * invRatioScale) * p.resolutionScale.x;
++                                const float top = edges[1] * p.resolutionScale.y;
++                                const float bottom = edges[3] * p.resolutionScale.y;
++                                viewportRect = RenderViewport(left, top, right - left, bottom - top);
++                            }
+                             viewportRect.x += float(viewShift);
+                             if (extendViewport && extendLeft) {
+                                 viewportRect.width += viewportRect.x;

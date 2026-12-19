@@ -177,6 +177,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/fixes/music_skip.cpp
     src/fixes/projected_shadow.cpp
     src/fixes/pub_candle.cpp
+    src/fixes/mature_zoom.cpp
     src/fixes/rumble_banner.cpp
     src/fixes/scheduler_yield.cpp
     src/fixes/weapon_rack.cpp
