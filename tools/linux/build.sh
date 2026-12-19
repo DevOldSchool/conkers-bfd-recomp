@@ -103,7 +103,7 @@ Add the game to your applications, with its icon:
 
     ./install.sh
 
-and start it from there. No ROM is included: the first time, it asks for your own US ROM (.z64)
+and start it from there. No ROM is included: the first time, it asks for your own US ROM (.z64, .v64 or .n64)
 and keeps a copy, so it only asks once. Settings, saves, the ROM copy and last-run.log (the log
 when it was started from the desktop) are kept in ~/.local/share/ConkersBadFurDayRecompiled/conker-recomp-data.
 If the game crashes or will not start, open it again: it says so and shows the log to attach to a

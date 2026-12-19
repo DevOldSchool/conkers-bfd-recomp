@@ -104,7 +104,7 @@ The game is not signed, so Windows blocks a downloaded copy: before extracting t
 right-click it, choose Properties and tick Unblock.
 
 Open ConkersBadFurDayRecompiled.exe. No ROM is included: the first time, it asks for your own
-US ROM (.z64) and keeps a copy, so it only asks once. Settings, saves, the ROM copy and
+US ROM (.z64, .v64 or .n64) and keeps a copy, so it only asks once. Settings, saves, the ROM copy and
 last-run.log are kept in %LOCALAPPDATA%\ConkersBadFurDayRecompiled\conker-recomp-data.
 
 To play it through Steam, quit Steam and double-click "Add to Steam.bat": the next time Steam
