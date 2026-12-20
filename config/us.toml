@@ -1070,6 +1070,12 @@ func = "func_151D6778"
 before_vram = 0x151D6778
 text = "{ int conker_inspect_enter(uint8_t*, recomp_context*, uint32_t); if (conker_inspect_enter(rdram, ctx, 0x151D6778)) { func_151D6778(rdram, ctx); conker_inspect_leave(rdram, ctx); return; } }"
 
+# Stabilize the idle silhouette after the distance and bone bounds checks.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x15186B34
+text = "{ void conker_idle_shadow_bounds(uint8_t*, recomp_context*); conker_idle_shadow_bounds(rdram, ctx); }"
+
 # Project Conker's shadow only on visible fence material on his side of the panel.
 # Start before gathering static and moving receivers. See src/fixes/projected_shadow.cpp.
 [[patches.hook]]
