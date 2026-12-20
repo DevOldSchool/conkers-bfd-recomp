@@ -378,21 +378,27 @@ void log_record(const Record& record) {
 }
 
 // CONKER_FRAME_INPUT_REPLAY=<file>: the records of a CONKER_FRAME_INPUT_LOG, by frame number.
+// A headless network test supplies only this machine's pad. Never apply a replay's settings
+// to a peer: the session takes its settings from the host.
+template <bool LocalPad = false>
 const std::vector<Record>& replay() {
     static const std::vector<Record> records = [] {
         std::vector<Record> loaded;
-        const char* path = std::getenv("CONKER_FRAME_INPUT_REPLAY");
+        const char* variable = LocalPad ? "CONKER_NET_TEST_INPUT" : "CONKER_FRAME_INPUT_REPLAY";
+        const char* path = std::getenv(variable);
         FILE* file = path != nullptr && path[0] != '\0' ? std::fopen(path, "r") : nullptr;
         if (file == nullptr) {
             if (path != nullptr && path[0] != '\0') {
-                std::fprintf(stderr, "[conker] CONKER_FRAME_INPUT_REPLAY=%s: cannot open it\n", path);
+                std::fprintf(stderr, "[conker] %s=%s: cannot open it\n", variable, path);
             }
             return loaded;
         }
         char line[512];
         while (std::fgets(line, sizeof(line), file) != nullptr) {
             if (line[0] == '#') {
-                apply_header_line(line, "replay", false);
+                if (!LocalPad) {
+                    apply_header_line(line, "replay", false);
+                }
                 continue;
             }
             Record record;
@@ -915,6 +921,14 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     }
     // Online: this machine's input goes out for a later frame, and every port's for this one comes in.
     if (conker::net::active()) {
+#ifndef CONKER_RENDERER_RT64
+        // Feed port one before the delay and merge, just like a local controller.
+        const auto& local = replay<true>();
+        if (frame > 0 && frame <= local.size()) {
+            record.ports[0] = local[frame - 1].ports[0];
+            record.mice[0] = local[frame - 1].mice[0];
+        }
+#endif
         record.frame = frame;
         conker::net::frame(rdram, &record);
         frame = record.frame;  // a rejoining guest's game may have gone on to the host's snapshot

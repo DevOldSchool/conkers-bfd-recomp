@@ -376,6 +376,12 @@ guards hold.
   online hashing on the game thread, and the game's frame to frame, each as
   a count, an average and the longest. For finding what holds a slower
   machine under 30 fps; the printing itself is one burst a second.
+* `CONKER_NET_TEST_INPUT=<file>` (headless build only) takes controller one
+  and its mouse from a frame input log as this machine's local input **before**
+  network delay and merging. It ignores header settings and other ports.
+  After the file ends the machine samples its own input again. Ordinary
+  `CONKER_FRAME_INPUT_REPLAY` remains offline only. See
+  [the playthrough tests](../tests/playthrough/README.md) for the loopback runner.
 * **Forcing trouble.** `CONKER_NET_TEST_DESYNC=<frame>` changes the byte at
   0x80200000 then (the host drops that peer as out of sync).
   `CONKER_NET_TEST_HANG=<frame>[:<seconds>]` stops a peer's game for a while

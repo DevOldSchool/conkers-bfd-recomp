@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""US headless playthrough checks. See tests/playthrough/README.md."""
+import argparse
+import concurrent.futures
+import csv
+from contextlib import contextmanager
+from dataclasses import dataclass
+import itertools
+import json
+import math
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import tempfile
+import time
+
+import regress
+
+DATA = regress.ROOT / "tests/playthrough"
+OUT = regress.ROOT / "build/playthrough"
+MATCH_FRAMES = 4500
+# Right turns in MULTI, mode byte (+0x2c of the menu state), scene. Deathmatch
+# shares maps with other modes, so a scene number alone cannot identify a match.
+MODES = {
+    "deathmatch": (0, 4, 48), "war": (1, 6, 45), "tank": (2, 2, 36),
+    "race": (3, 7, 51), "beach": (5, 5, 43), "raptor": (6, 3, 63), "heist": (7, 1, 26),
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def script(presses, end):
+    return regress.replay_text({"input": presses}, 0, end, {})
+
+
+def multi_inputs(mode):
+    turns, _, _ = MODES[mode]
+    menu = json.loads((regress.CASES / "multi-controls.json").read_text())["start"]["input"]
+    if turns:
+        menu = [p for p in menu if p["at"] <= 400 or p["at"] >= 1650]
+        menu.extend({"at": 550 + 100 * i, "stick": [80, 0], "hold": 4} for i in range(turns))
+        menu.append({"at": 1250, "buttons": "A", "hold": 7})
+        menu.append({"at": 2850, "buttons": "A", "hold": 5})
+    start = 3000 if mode == "race" else 3900
+    one = menu + [{"at": start, "stick": [0, 80], "hold": 120},
+                  {"at": 4150, "buttons": "R", "hold": 50}]
+    two = [{"at": 1900, "buttons": "START", "hold": 10},
+           {"at": 2400, "buttons": "A", "hold": 10},
+           {"at": start, "stick": [45, 75], "hold": 120},
+           {"at": 4250, "buttons": "R", "hold": 50}]
+    return script(one, MATCH_FRAMES), script(two, MATCH_FRAMES)
+
+
+def together(host, guest):
+    lines = []
+    for a, b in zip(host.splitlines(), guest.splitlines()):
+        if a.startswith("#"):
+            lines.append(a)
+        else:
+            fields = a.split()
+            fields[3] = b.split()[2]
+            lines.append(" ".join(fields))
+    return "\n".join(lines) + "\n"
+
+
+def environment(folder):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CONKER_", "RECOMPLAUNCHER_"))}
+    env.update(CONKER_AUDIO="0", CONKER_SKIP_INTRO="1", CONKER_SAVE_SNAPSHOTS="0",
+               CONKER_FIXED_STEP="1", CONKER_60FPS="0", CONKER_EVENT_LOG="1",
+               CONKER_FRAME_LOG=str(folder / "frames.log"))
+    return env
+
+
+def launch(args, folder, replay, end, dumps=(), network=(), token=None):
+    (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
+    (folder / "pad.log").write_text(replay)
+    env = environment(folder)
+    env.update(CONKER_TEST_SPEED="16", CONKER_TEST_EXIT_AT=str(end))
+    if dumps:
+        env.update(CONKER_STATE_DUMP_FRAMES=",".join(map(str, dumps)), CONKER_STATE_DUMP_DIR=str(folder))
+    if network:
+        env.update(CONKER_NET_TEST_INPUT=str(folder / "pad.log"), CONKER_NET_TOKEN=token,
+                   CONKER_NET_PORTMAP="0", CONKER_NET_NO_REJOIN="1",
+                   CONKER_FRAME_INPUT_LOG=str(folder / "input.log"),
+                   CONKER_STATE_HASH_LOG=str(folder / "hash.log"), CONKER_STATE_HASH_EVERY="30")
+    else:
+        env["CONKER_FRAME_INPUT_REPLAY"] = str(folder / "pad.log")
+    with (folder / "run.log").open("w") as log:
+        return subprocess.Popen([args.binary, args.rom, *network], cwd=folder, env=env,
+                                stdout=log, stderr=subprocess.STDOUT)
+
+
+def finish(process, folder, end, timeout):
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"timeout after {timeout}s") from None
+    log = (folder / "run.log").read_text(errors="replace")
+    require("[conker] heap damaged" not in log, "heap damage reported")
+    require(code == 0 and f"[conker] test exit at frame {end}\n" in log, f"early exit ({code})")
+    require(not re.search(r"net: .*?(?:OUT OF SYNC|DROPPED|dropped from frame|rejoining the session)", log),
+            "peer lost or out of sync")
+    rows = [line.split() for line in (folder / "frames.log").read_text().splitlines()]
+    require(len(rows) == end - 1, f"got {len(rows)} rendered frames, expected {end - 1}")
+    require(all(len(r) == 10 and all(math.isfinite(float(v)) for v in r[3:]) for r in rows),
+            "malformed or non-finite frame")
+    return log, [int(r[2], 16) for r in rows], rows
+
+
+def multi(args, folder, mode, online):
+    one, two = multi_inputs(mode)
+    peers = []
+    dumps = [2980, 3150] if mode == "race" else [3880, 4050, 4170, 4270]
+    try:
+        if online:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            token = secrets.token_hex(8)
+            for role, pad, options in [
+                ("host", one, ["--net-host", str(port), "--net-players", "2"]),
+                ("guest", two, ["--net-join", f"127.0.0.1:{port}"]),
+            ]:
+                path = folder / role
+                peers.append((launch(args, path, pad, MATCH_FRAMES, dumps, options + ["--net-lan-only"], token), path))
+        else:
+            peers.append((launch(args, folder, together(one, two), MATCH_FRAMES, dumps), folder))
+        deadline = time.monotonic() + (240 if online else 120)
+        while any(proc.poll() is None for proc, _ in peers):
+            for proc, path in peers:
+                require(proc.returncode in (0, None), f"{path.name} exited with {proc.returncode}")
+            require(time.monotonic() < deadline, "match timed out")
+            time.sleep(0.2)
+        for proc, path in peers:
+            finish(proc, path, MATCH_FRAMES, 1)
+    finally:
+        for proc, _ in peers:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+    for _, path in peers:
+        check_match(mode, path, dumps)
+    if online:
+        compare_peers(folder / "host", folder / "guest")
+
+
+def check_match(mode, folder, frames):
+    _, kind, scene = MODES[mode]
+    positions = []
+    for i, frame in enumerate(frames):
+        dump = regress.Dump(folder / f"frame{frame}.bin")
+        require(dump.read("scene") == scene and dump.read("u8:0x800BE616") == 1 and
+                dump.read("u8:[0x8008FDD4]+0x2c") == kind, f"not in {mode} at frame {frame}")
+        # my_view.cpp: the last view index is zero in a one-player match with bots.
+        require(dump.read("u32:0x80082FA0") == 1, f"expected two player views at {frame}")
+        # players.hpp: player n is actor n. Only one controller holds R at a time.
+        pair = []
+        for port in range(2):
+            actor = 0x800CC2D0 + 0x32C * port
+            aim = dump.read(f"u8:[{actor + 0x31C:#x}]+0x198")
+            require(aim is not None, f"missing player {port + 1} at {frame}")
+            if mode == "deathmatch":
+                require(aim == int(i == port + 2), f"player {port + 1} aim {aim} at {frame}")
+            pair.append([dump.read(f"f32:{actor + offset:#x}") for offset in (0x14, 0x18, 0x1C)])
+        positions.append(pair)
+    for port in range(2):
+        moved = math.dist(positions[0][port], positions[1][port])
+        require(math.isfinite(moved) and moved > 10, f"player {port + 1} moved {moved:.1f} units")
+
+
+def peer_rows(path, hashes):
+    width = 257 if hashes else 10
+    with path.open() as log:
+        for line in log:
+            if not line.startswith("#"):
+                fields = line.split()
+                require(len(fields) == width, f"malformed {path.name}")
+                # Same game blocks as tools/net-test/check.py. VI is local to each peer.
+                yield int(fields[0]), fields[1 + 0x21:1 + 0xEC] if hashes else fields[2:]
+
+
+def compare_peers(host, guest):
+    for name, step in (("input.log", 1), ("hash.log", 30)):
+        a, b = (peer_rows(path / name, step == 30) for path in (host, guest))
+        started = False
+        for frame in range(step, MATCH_FRAMES + 1, step):
+            left, right = next(a, None), next(b, None)
+            require(left and right and left[0] == right[0] == frame, f"{name} gap at {frame}")
+            require(left == right, f"{name} divergence at {frame}")
+            if step == 1 and 1900 <= frame <= 1930:
+                # A joined peer with no input can still agree on every hash.
+                require(all(int(port.split(":")[0], 16) & 1 for port in left[1][:2]), "missing pad")
+                started |= left[1][1].split(",")[0].endswith(":1000")
+        require(step != 1 or started, "no guest Start press in merged input")
+        require(next(a, None) is None and next(b, None) is None, f"extra {name} records")
+
+
+@dataclass(frozen=True)
+class Chapter:
+    column: int
+    row: int
+    route: int
+    chapter: str
+    name: str
+    page: int
+    scene: int
+    event: int
+    status: int
+    objective: str
+    probe: str
+    exits: str
+
+    @property
+    def key(self):
+        return re.sub("[^a-z0-9]+", "-", (self.chapter + "-" + self.name).lower().replace("'", "")).strip("-")
+
+
+def chapters():
+    entries = []
+    with (DATA / "story.csv").open(newline="") as file:
+        for column, (_, group) in enumerate(itertools.groupby(csv.DictReader(file), key=lambda r: r["chapter"])):
+            for row, item in enumerate(group):
+                for key in ("route", "page", "scene", "event", "status"):
+                    item[key] = int(item[key])
+                entries.append(Chapter(column, row, **item))
+    require(all(c.probe in ("skip", "swim", "walk", "watch", "vault") for c in entries), "unknown probe")
+    require(sorted(c.route for c in entries) == list(range(1, 63)), "incomplete story route")
+    require(len({c.key for c in entries}) == len({c.page for c in entries}) == 62, "duplicate story entry")
+    return sorted(entries, key=lambda c: c.route)
+
+
+def unlock(entries):
+    # One synthetic EEPROM record for GAME 1. See resume_point.cpp (note_records).
+    # Only CHAPTERS visibility is seeded. The game's replay sets up each level.
+    image = bytearray(2048)
+    record = memoryview(image)[32:160]
+    record[6] = 1
+    for entry in entries:
+        record[7 + entry.page // 8] |= 1 << (entry.page % 8)
+    checksum = 0xCC + sum(record[i] << (i & 3) for i in range(2, 128))
+    record[:2] = (checksum & 0xFFFF).to_bytes(2, "big")
+    return image
+
+
+def press(at, control, hold=4):
+    return {"at": at, "hold": hold, "buttons" if isinstance(control, str) else "stick": control}
+
+
+def select(entry):
+    right = [80, 0]
+    inputs = [press(at, right) for at in (200, 300, 400)] + [press(520, "A")]
+    inputs.extend(press(640 + 40 * i, right) for i in range(entry.column))
+    inputs.extend(press(690 + 40 * (entry.column + i), [0, -80]) for i in range(entry.row))
+    inputs.append(press(760 + 40 * (entry.column + entry.row), "A"))
+    return inputs
+
+
+def event_after(log, scene, event, status, after):
+    pattern = rf"\[conker\] event {event} status \d+ -> {status}.*?\(scene {scene}, frame (\d+)\)"
+    for match in re.finditer(pattern, log):
+        if int(match[1]) > after:
+            return int(match[1])
+    raise ValueError(f"missing event {event} status {status} in scene {scene} after frame {after}")
+
+
+def check_entry(entry, folder, at, log, scenes):
+    dump = regress.Dump(folder / f"frame{at - 2}.bin")
+    cursor = tuple(dump.read(f"u8:{addr:#x}") for addr in (0x8008FF00, 0x8008FF04))
+    require(dump.read("scene") == 29 and dump.read("u8:0x800E0B1B") == 2 and
+            dump.read("u8:0x800E0A94") == 255 and cursor == (entry.column, entry.row),
+            f"wrong CHAPTERS selection {cursor} before frame {at}")
+    path = [s for s, _ in itertools.groupby(scenes[at - 1:])]
+    require(path[:2] == [29, entry.scene], f"expected scene {entry.scene} after title, saw {path}")
+    started = event_after(log, entry.scene, entry.event, entry.status, at)
+    require(started < at + 180, f"late entry at frame {started}")
+    return path
+
+
+@contextmanager
+def running(*args):
+    process = launch(*args)
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+
+
+def story(args, folder, entry, image, ending=False):
+    saves = folder / "conker-recomp-data/saves"
+    saves.mkdir(parents=True)
+    (saves / "conker_us.bin").write_bytes(image)
+    inputs = select(entry)
+    at = inputs[-1]["at"]
+    end = at + (24000 if ending else 600)
+    if entry.probe in ("skip", "swim", "vault"):
+        inputs.extend(press(i, "L") for i in range(at + 60, at + 400, 40))
+    if entry.probe == "swim":
+        inputs.append(press(at + 420, "B"))
+    moves = entry.probe in ("walk", "skip", "swim")
+    if moves:
+        inputs.extend([press(at + 430, [0, 80], 70), press(at + 444, "A", 50 if entry.probe == "swim" else 8)])
+    with running(args, folder, script(inputs, end), end, [at - 2]) as proc:
+        log, scenes, rows = finish(proc, folder, end, 60 + end // 60)
+    path = check_entry(entry, folder, at, log, scenes)
+    if ending:
+        require(path == [29, 64, 24, 29, 33, 29], f"ending route {path}")
+        returned = next(i for i, scene in enumerate(scenes[at:], at) if scene == 33)
+        require(any(int(frame) > returned for frame in re.findall(r"event 199 set .*\(scene 29, frame (\d+)\)", log)),
+                "no return to title after credits")
+    else:
+        # Some probes walk through a doorway. Check the destination as well.
+        exits = [int(scene) for scene in entry.exits.split()]
+        require(path[2:] == exits, f"unexpected route {path}")
+        if not exits and moves:
+            # Detect a frozen player even when frames are still being queued.
+            start = position(rows[at + 410])
+            distance = max(math.dist(start, position(row)) for row in rows[at + 430:])
+            require(distance > 30, f"only {distance:.1f} units of motion after the input")
+        if entry.probe == "vault":
+            require("cutscene slot 0 1 -> 0 (scene 64," in log, "vault intro never ended")
+
+
+def opening_pad():
+    inputs = [press(i, "A") for i in range(261, 742, 60)]
+    # Let the whole New Game intro play. At 12320 the wake-up has finished
+    # and the camera has settled. Follow the fence around to Birdy's garden.
+    up = [0, 80]
+    inputs.extend([
+        press(12320, up, 360), press(12680, [-80, 40], 200), press(12880, up, 160),
+        press(13040, [-80, 30], 95), press(13135, up, 145), press(13280, [-80, 30], 100),
+        press(13380, up, 80), press(13460, [-80, 0], 100), press(13560, up, 88),
+        # Skip Birdy's dialogue. Walk past him to the first pad.
+        press(13650, "L"), press(13750, up, 110), press(13860, [-40, 80], 55),
+        # Leave through the fence opening and stop on the second pad.
+        press(14600, [80, 35], 105), press(14705, up, 120),
+    ])
+    for first, stop, step, button in [(13920, 14570, 70, "B"), (13930, 14550, 30, "L"),
+                                      (14830, 15300, 75, "B"), (14840, 15320, 30, "L")]:
+        inputs.extend(press(i, button) for i in range(first, stop, step))
+    return inputs
+
+
+def opening(args, folder):
+    end = 15500
+    with running(args, folder, script(opening_pad(), end), end) as proc:
+        log, scenes, rows = finish(proc, folder, end, 360)
+    path = [s for s, _ in itertools.groupby(scenes)]
+    require(path == [37, 33, 29, 24, 29, 6, 24, 41], f"opening route {path}")
+    after = 0
+    for event, status in [(0, 1), (0, 3), (2, 3), (3, 3), (1, 3)]:
+        after = event_after(log, 41, event, status, after)
+    require(math.dist(position(rows[-1]), (1739, 19, 1308)) < 50, "missed second pad")
+
+    # Cold start with only the EEPROM that the game actually wrote. A pause
+    # save, backup, or the all-chapters fixture would mask lost progress.
+    restart = folder / "restart"
+    save = Path("conker-recomp-data/saves/conker_us.bin")
+    (restart / save).parent.mkdir(parents=True)
+    (restart / save).write_bytes((folder / save).read_bytes())
+    menu = [press(i, "A") for i in range(261, 742, 60)]
+    with running(args, restart, script(menu, 1200), 1200, [1100]) as proc:
+        log, scenes, _ = finish(proc, restart, 1200, 90)
+    path = [s for s, _ in itertools.groupby(scenes)]
+    require(path == [37, 33, 29, 41], f"resume did not return directly to Hungover: {path}")
+    event_after(log, 41, 4, 1, 0)
+    dump = regress.Dump(restart / "frame1100.bin")
+    flags = dump.read("u8:[0x800D2E4C]")
+    require(flags is not None and flags & 0x0F == 0x0F and dump.read("u8:0x800D2E71") == 3,
+            "training events lost after cold restart")
+
+
+def position(row):
+    return tuple(map(float, row[4:7]))
+
+
+def trace(log, rows):
+    # Ignore VI (wall time), camera and volatile memory. Save the first differing
+    # scene, finished event or player waypoint as the place to start investigating.
+    transitions = []
+    waypoints = []
+    for frame, row in enumerate(rows, 1):
+        scene = int(row[2], 16)
+        if not transitions or scene != transitions[-1][1]:
+            transitions.append([frame, scene])
+        if frame % 300 == 0 or frame == len(rows):
+            waypoints.append([frame, *position(row)])
+    completed = [[int(frame), int(scene), int(event)] for event, scene, frame in re.findall(
+        r"event (\d+) status [12] -> 3.*?\(scene (\d+), frame (\d+)\)", log)
+        if int(frame) < len(rows)]
+    require(any(scene not in (37, 33, 29) for _, scene in transitions), "recording never left the title")
+    return {"scenes": transitions, "completed": completed, "positions": waypoints}
+
+
+def check_trace(expected, actual):
+    for field in ("scenes", "completed", "positions"):
+        for ref, got in itertools.zip_longest(expected[field], actual[field]):
+            if field == "positions" and ref and got and ref[0] == got[0] and math.dist(ref[1:], got[1:]) < 25:
+                continue
+            require(ref == got, f"{field} diverged, expected {ref}, got {got}")
+
+
+def record(args, image):
+    # A new directory only. The game's working directory and all save data die on exit.
+    target = args.record.resolve()
+    target.mkdir(parents=True, mode=0o700)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        saves = folder / "conker-recomp-data/saves"
+        saves.mkdir(parents=True)
+        if args.unlocked:
+            (saves / "conker_us.bin").write_bytes(image)
+        env = environment(folder)
+        env.update(CONKER_FRAME_INPUT_LOG=str(target / "pad.log"), CONKER_DISPLAY="windowed")
+        print("Play the route, then close the game normally. The test profile is disposable.", flush=True)
+        with (folder / "run.log").open("w") as log:
+            subprocess.run([args.binary, args.rom], env=env, cwd=folder, stdout=log,
+                           stderr=subprocess.STDOUT, check=True)
+        output = (folder / "run.log").read_text(errors="replace")
+        require("[conker] heap damaged" not in output, "heap damage during recording")
+        rows = [line.split() for line in (folder / "frames.log").read_text().splitlines()]
+        # On window close there can be a final queued frame without another input.
+        count = input_length(target / "pad.log")
+        require(abs(len(rows) - count) <= 1, "input and scene logs ended at different frames")
+        end = min(len(rows) + 1, count)
+        expected = trace(output, rows[:end - 1])
+        expected.update(unlocked=args.unlocked, end=end)
+        (target / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
+        print(f"Recorded {end} frames and {len(expected['completed'])} event completions in {target}")
+
+
+def input_length(path):
+    count = 0
+    with path.open() as file:
+        require("fixed_step=1" in file.readline(), "expected a fixed-step recording")
+        for line in file:
+            if not line.startswith("#"):
+                count += 1
+                fields = line.split()
+                require(len(fields) == 10 and fields[0] == str(count), f"bad input at frame {count}")
+    return count
+
+
+def replay_recording(args, folder):
+    expected = json.loads((args.replay / "expected.json").read_text())
+    end = expected["end"]
+    pad = args.replay / "pad.log"
+    require(1 < end <= input_length(pad), "truncated recording")
+    if expected["unlocked"]:
+        saves = folder / "conker-recomp-data/saves"
+        saves.mkdir(parents=True)
+        (saves / "conker_us.bin").write_bytes(unlock(chapters()))
+    with running(args, folder, pad.read_text(), end) as proc:
+        log, _, rows = finish(proc, folder, end, 90 + end // 60)
+    loaded = re.search(r"replaying (\d+) frames", log)
+    require(loaded and int(loaded[1]) >= end, "incomplete input replay")
+    check_trace(expected, trace(log, rows))
+
+
+def cases(entries):
+    image = unlock(entries)
+    yield "opening", "story", opening
+    for entry in entries:
+        yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
+    yield "ending", "story", lambda args, folder: story(args, folder, entries[-1], image, True)
+    for mode in MODES:
+        yield "local-" + mode, "local", lambda args, folder, m=mode: multi(args, folder, m, False)
+        yield "online-" + mode, "online", lambda args, folder, m=mode: multi(args, folder, m, True)
+
+
+def choose(entries, selectors):
+    available = list(cases(entries))
+    names = {name for name, _, _ in available}
+    groups = {group for _, group, _ in available}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch"}
+    chosen = set()
+    for selector in selectors:
+        if selector == "all":
+            chosen.update(names)
+        elif selector == "quick":
+            chosen.update(quick)
+        elif selector in groups:
+            chosen.update(n for n, g, _ in available if g == selector)
+        else:
+            matching = {n for n in names if n == selector or n.startswith(selector + "-")}
+            require(matching, f"unknown case or group {selector!r}")
+            chosen.update(matching)
+    return [case for case in available if case[0] in chosen]
+
+
+def run_case(args, case):
+    name, group, test = case
+    start = time.monotonic()
+    error = ""
+    with tempfile.TemporaryDirectory(prefix=name + "-", dir=args.output) as tmp:
+        folder = Path(tmp)
+        try:
+            test(args, folder)
+        except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
+            error = str(exc)
+        if error or args.keep:
+            # Retain only diagnostics, never copy the ROM, identity, save or memory dumps.
+            for log in folder.rglob("*.log"):
+                if "conker-recomp-data" not in log.parts:
+                    target = args.output / name / log.relative_to(folder)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if group == "online" and log.name == "run.log":
+                        # Never retain the join line, even for a disposable loopback session.
+                        lines = log.read_text(errors="replace").splitlines(keepends=True)
+                        target.write_text("".join(line for line in lines if "--net-token" not in line))
+                    else:
+                        log.replace(target)
+    outcome = "FAIL" if error else "PASS"
+    seconds = round(time.monotonic() - start, 1)
+    print(f"{outcome} {name} ({seconds}s) {error}".rstrip(), flush=True)
+    return dict(name=name, group=group, passed=not error, seconds=seconds, error=error)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("selectors", nargs="*",
+                        help="quick, entry, story, local, online, all, chapter prefix or case name")
+    parser.add_argument("--list", action="store_true", help="print the plan without launching")
+    parser.add_argument("--rom", type=Path, default=regress.default_rom())
+    parser.add_argument("--binary", type=Path, default=regress.DEFAULT_BINARY)
+    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--keep", action="store_true", help="keep successful logs as well as failures")
+    movies = parser.add_mutually_exclusive_group()
+    movies.add_argument("--record", type=Path, help="play once with an RT64 binary and save a new reference directory")
+    movies.add_argument("--replay", type=Path, help="check a trusted reference directory instead of built-in cases")
+    parser.add_argument("--unlocked", action="store_true", help="start --record with CHAPTERS unlocked")
+    args = parser.parse_args()
+    if (args.record or args.replay) and (args.selectors or args.list):
+        parser.error("record and replay run separately from built-in cases")
+    if args.unlocked and not args.record:
+        parser.error("--unlocked needs --record")
+    if args.record and args.binary.resolve() == regress.DEFAULT_BINARY.resolve():
+        parser.error("--record needs --binary pointing to the standalone RT64 executable")
+    entries = chapters()
+    try:
+        selected = choose(entries, args.selectors or ["quick"])
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.list:
+        goals = {e.key: f"scene {e.scene} | guide goal | {e.objective}" for e in entries}
+        for name, group, _ in selected:
+            print(f"{group:7} {name}  {goals.get(name, '')}")
+        return 0
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    for arg in ("rom", "binary"):
+        path = getattr(args, arg)
+        if not path or not path.is_file():
+            parser.error(f"missing --{arg} (see tests/playthrough/README.md)")
+        setattr(args, arg, path.resolve())
+    if any(part.endswith(".app") for part in args.binary.parts):
+        parser.error("use a standalone executable, a macOS app bundle changes to your personal profile")
+    if args.record:
+        try:
+            record(args, unlock(entries))
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            parser.error(str(exc))
+        return 0
+    if args.replay:
+        selected = [("recording", "recording", replay_recording)]
+    OUT.mkdir(parents=True, exist_ok=True)
+    args.output = Path(tempfile.mkdtemp(prefix="run-", dir=OUT))
+    print(f"Results in {args.output}", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as executor:
+        results = list(executor.map(lambda case: run_case(args, case), selected))
+    (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+    summary = ["## Playthrough checks", ""]
+    labels = {"entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
+              "online": "Loopback matches", "recording": "Recorded routes"}
+    for group, label in labels.items():
+        subset = [r for r in results if r["group"] == group]
+        if subset:
+            summary.append(f"- {label} {sum(r['passed'] for r in subset)}/{len(subset)} passed")
+    failed = [r["name"] for r in results if not r["passed"]]
+    summary.extend(f"- Failed `{name}`" for name in failed)
+    print("\n".join(summary))
+    (args.output / "summary.md").write_text("\n".join(summary) + "\n")
+    return int(bool(failed))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
