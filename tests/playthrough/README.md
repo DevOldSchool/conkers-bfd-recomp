@@ -1,8 +1,9 @@
 # Playthrough tests
 
 Run `python3 tools/playthrough.py` after a change. It starts one subchapter
-per chapter and a two-player local deathmatch. Run the whole plan before a
-release or after changing shared engine code.
+per chapter, takes a shortcut through Scaredy Birdy and plays a two-player
+local deathmatch. Run the whole plan before a release or after changing
+shared engine code.
 
 From the repository root, with the normal patches and regenerated code
 (see [building on Linux](../../docs/building-linux.md) or
@@ -22,14 +23,16 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of ten checks |
+| `quick` | Default sample of 11 checks |
+| `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
+| `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
 | `story` | Fresh New Game through Scaredy Birdy, then a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 78 checks |
+| `all` | All 80 checks, including both shortcut modes |
 
 The game runs muted at 30 fps with fixed steps. Offline runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -41,6 +44,16 @@ status on failure. Failed cases keep diagnostic logs there. Keep those private.
 
 ## What a pass means
 
+* **Teleport** goes through CHAPTERS → Hungover → Scaredy Birdy. The
+  headless game uses the debug menu's same-scene teleport to place Conker
+  near Birdy and each pad. Short stick inputs cross the conversation and
+  tutorial triggers. Landing directly on the first pad misses the tutorial.
+  B presses still have to work. The test requires the correct menu selection,
+  all three placements, scripts 1–7 in order, actual skip fades in `skip`
+  mode and none in `keep`, events 0, 2, 3 and 1 finishing in order and a
+  final position on the second pad. It bypasses most travel and cannot
+  catch a blocked path between the stops. The full walking route remains
+  in `opening`.
 * **Opening** selects New Game with no save, watches the opening through the pub
   and the walk home, then steers around the fence to Birdy. It skips dialogue,
   uses both context pads and checks event progression through event 1 status 3
@@ -87,12 +100,16 @@ one difficult objective at a time to keep failures local. For example,
 
 ```sh
 python3 tools/playthrough.py --binary build/rt64/ConkersBadFurDayRecompiled \
-    --record build/routes/haybot --unlocked
+    --record build/routes/haybot --unlocked --cutscenes skip
 python3 tools/playthrough.py --replay build/routes/haybot
+python3 tools/playthrough.py --replay build/routes/haybot --cutscenes keep
 ```
 
 Choose Barn Boys → Haybot Wars in CHAPTERS, play through the fight and
-continue until the next checkpoint, then close the game normally. Omit
+continue until the next checkpoint, then close the game normally after
+control returns. Play at your usual pace. You can skip manually or let
+the game handle it. Avoid unnecessary waits during gameplay because those
+inputs are preserved. Omit
 `--unlocked` for a continuous run from an empty save. Recording is muted,
 skips the boot logos and uses a disposable profile. Leave settings unchanged.
 Record offline with one controller and the same build options throughout.
@@ -108,6 +125,41 @@ from 1 or 2 to 3, and player position every 300 frames and at the end
 if the game is still playable. Investigate the first difference before
 replacing a reference. Repeating an incomplete playthrough only proves it
 still reaches the recorded point.
+
+### Cutscene timing
+
+Use `--cutscenes` with `--record`, `--replay` or `teleport`. Rebuild the
+standalone RT64 and headless binaries after updating the runner.
+
+| Mode | Recording | Replay |
+| --- | --- | --- |
+| `recorded` (default for takes) | Capture your inputs, including manual skips | Use the original inputs and exact timing checks |
+| `skip` (default for `teleport`) | Press L as soon as the script starts | Ask for skips as soon as scripts start |
+| `keep` | Suppress L during scripts | Let scripts finish without skipping |
+
+The game decides when it can skip. Short scripts may play through. The
+runner reports how many scripts actually started a skip fade. `--keep`
+retains logs and has no effect on cutscenes. Boot logos are still skipped.
+The fixed opening, ending, entry and multiplayer tests keep their own inputs.
+
+New takes include cutscene boundaries in `expected.json`. Exact replay also
+compares the script numbers, start and end frames and skip outcomes. For an older take,
+a timed replay first runs and verifies the exact take to find its boundaries.
+It leaves the original files untouched. The runner removes only the inputs
+inside the recorded cutscenes and pauses the gameplay input cursor while the
+game runs each script. L presses during gameplay are preserved. The tests
+use the game's active story script on the frame where it samples input.
+They do not infer cutscenes from silence or the player's button timing.
+
+For a timed replay, the runner checks script identities and their start
+points in the gameplay inputs, scene and completed event order, and player
+position every 300 gameplay frames and at the end. New Game has two valid
+openings. Keeping it must include the pub and the walk home. Skipping it
+must go directly from the throne to Hungover. The runner checks those paths
+separately, including the start of training, and resumes comparison at
+wake-up. Other route changes caused by a skip can fail the comparison. Check
+the original take before accepting a new route. A take stopped mid-script
+can still be replayed exactly. Use a complete take to switch timing.
 
 ## CI and remaining release checks
 

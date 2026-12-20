@@ -27,6 +27,7 @@
 #include "enhancements/mp_characters/mp_characters.hpp"
 #include "enhancements/more_bots/more_bots.hpp"
 #include "enhancements/my_view/my_view.hpp"
+#include "enhancements/pause_save/resume_point.hpp"
 #include "enhancements/switches.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/input_config.hpp"
@@ -739,10 +740,96 @@ void test_setup() {
     }
 }
 
-void test_exit_at(uint32_t frame) {
+// Offline fixed-step story tests only. Trace leaves the input unchanged so an
+// existing recording can be indexed without guessing which L presses were skips.
+enum class Cutscenes { Off, Trace, Keep, Skip };
+
+Cutscenes test_cutscenes() {
+    static const auto mode = [] {
+        const char* value = std::getenv("CONKER_TEST_CUTSCENES");
+        if (!g_fixed_step_variable || !value) return Cutscenes::Off;
+        std::printf("[conker] test cutscenes %s\n", value);
+        if (std::strcmp(value, "skip") == 0) return Cutscenes::Skip;
+        if (std::strcmp(value, "keep") == 0) return Cutscenes::Keep;
+        if (std::strcmp(value, "trace") == 0) return Cutscenes::Trace;
+        return Cutscenes::Off;
+    }();
+    return mode;
+}
+
+bool test_story_playing(uint8_t* rdram) {
+    const int scene = MEM_W(0, kseg0(0x800BE9F0));
+    // Leave the boot logos, menu handler and MULTI alone.
+    return scene != 33 && scene != 37 && MEM_BU(0, kseg0(0x800E0B94)) == 0 && MEM_BU(0, kseg0(0x800BE616)) == 0;
+}
+
+constexpr uint32_t kCutscenePlaying = 0x800C35EA;
+constexpr uint32_t kSkipFade = 0x800C3C88;
+constexpr uint32_t kPreviousButtons = 0x800BE700;
+
+bool test_in_cutscene(uint8_t* rdram, uint32_t frame) {
+    // Slot zero, sampled before input. A skip counts only if func_1501E1B4 actually
+    // starts its fade. A script can lead directly into another without an idle frame.
+    const int scene = MEM_W(0, kseg0(0x800BE9F0));
+    const int script = test_story_playing(rdram) && MEM_BU(0, kseg0(kCutscenePlaying)) == 1
+                           ? MEM_BU(0, kseg0(0x800C35E8)) : -1;
+    static int last_scene = -1, last_script = -1;
+    static bool skipped = false;
+    // New Game has no player control until Hungover. A single idle frame
+    // between the throne, pub and walk home is part of the preceding script.
+    // Skipping from the throne omits the other loads and their idle frames.
+    static bool opening = false;
+    if (last_scene == 29 && scene == 24 && script == 1) opening = true;
+    if (scene != 24 && scene != 29 && scene != 6) opening = false;
+    static bool between_scenes = false;
+    between_scenes = opening && !between_scenes && script < 0 && last_script >= 0 && last_scene == scene;
+    if (between_scenes) return true;
+    if (last_scene != scene || last_script != script) {
+        if (last_script >= 0) {
+            std::printf("[conker] test cutscene end at frame %u skipped %d\n", frame, skipped);
+        }
+        if (script >= 0) {
+            std::printf("[conker] test cutscene begin at frame %u scene %d script %d\n", frame, scene, script);
+        }
+        last_scene = scene;
+        last_script = script;
+        skipped = false;
+    }
+    if (script >= 0 && MEM_BU(0, kseg0(kSkipFade)) == 1) skipped = true;
+    return script >= 0;
+}
+
+#ifndef CONKER_RENDERER_RT64
+// Headless replay only. A row is a gameplay input number, scene and x y z.
+void test_teleports(uint8_t* rdram, uint32_t input) {
+    static const char* path = std::getenv("CONKER_TEST_TELEPORTS");
+    if (!path) return;
+    static std::ifstream file(path);
+    static uint32_t next = 0;
+    static conker::resume::Position to;
+    if (!next) {
+        file >> std::ws;
+        if (file.eof()) return;
+        if (!(file >> next >> to.scene >> to.x >> to.y >> to.z)) {
+            std::fprintf(stderr, "[conker] invalid test teleport file\n");
+            std::_Exit(1);
+        }
+    }
+    if (input < next) return;
+    if (input != next || !test_story_playing(rdram) || MEM_BU(0, kseg0(kCutscenePlaying)) != 0 ||
+        !std::isfinite(to.x) || !std::isfinite(to.y) || !std::isfinite(to.z) ||
+        !conker::resume::teleport(rdram, to)) {
+        std::fprintf(stderr, "[conker] refused test teleport at input %u\n", next);
+        std::_Exit(1);
+    }
+    next = 0;
+}
+#endif
+
+void test_exit_at(uint32_t frame, uint32_t input) {
     test_setup();
     static const char* spec = std::getenv("CONKER_TEST_EXIT_AT");
-    if (spec == nullptr || frame < std::strtoul(spec, nullptr, 0)) {
+    if (spec == nullptr || input < std::strtoul(spec, nullptr, 0)) {
         return;
     }
     std::printf("[conker] test exit at frame %u\n", frame);
@@ -934,18 +1021,48 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         frame = record.frame;  // a rejoining guest's game may have gone on to the host's snapshot
     }
     static const std::vector<Record> kNoReplay;
-    const std::vector<Record>& replayed = conker::net::active() ? kNoReplay : replay();
-    {
-        std::lock_guard lock(g_mutex);
-        if (!replayed.empty()) {
-            // Past the end of the replay, every port stays connected as it was, with nothing pressed.
-            record = frame <= replayed.size() ? replayed[frame - 1] : Record{};
-            if (frame > replayed.size()) {
-                for (int i = 0; i < conker::input::kPorts; i++) {
-                    record.ports[i].flags = replayed.back().ports[i].flags;
-                }
+    const bool online = conker::net::active();
+    const std::vector<Record>& replayed = online ? kNoReplay : replay();
+    const Cutscenes mode = online ? Cutscenes::Off : test_cutscenes();
+    const bool active = mode != Cutscenes::Off && test_in_cutscene(rdram, frame);
+    const bool adjust = mode == Cutscenes::Keep || mode == Cutscenes::Skip;
+    const bool waiting = active && adjust;
+    uint32_t input = frame;
+    if (!replayed.empty()) {
+        // Retimed logs contain gameplay inputs only. Keep the same pad connected
+        // while the game runs the script and any skip fade on its own clock.
+        if (adjust) {
+            static uint32_t gameplay = 0;
+            if (!waiting) ++gameplay;
+            input = gameplay;
+#ifndef CONKER_RENDERER_RT64
+            if (!waiting) test_teleports(rdram, input);
+#endif
+        }
+        const bool available = input > 0 && input <= replayed.size();
+        if (!waiting && available) {
+            record = replayed[input - 1];
+        } else {
+            record = Record{};
+            // Past the end of a replay all ports stay connected as they were.
+            const auto& last = available ? replayed[input - 1] : replayed.back();
+            for (int i = 0; i < conker::input::kPorts; i++) {
+                record.ports[i].flags = last.ports[i].flags;
             }
         }
+    }
+    // This also works while recording a live pad. L outside a script is untouched.
+    if (waiting && MEM_BU(0, kseg0(kCutscenePlaying)) == 1) {
+        record.ports[0].buttons &= ~conker::input::kL;
+        // D_800BE710 is a rising edge. Release L if it was already down at
+        // the trigger and retry until the game accepts the press.
+        if (mode == Cutscenes::Skip && MEM_BU(0, kseg0(kSkipFade)) == 0 &&
+            (MEM_HU(0, kseg0(kPreviousButtons)) & conker::input::kL) == 0) {
+            record.ports[0].buttons |= conker::input::kL;
+        }
+    }
+    {
+        std::lock_guard lock(g_mutex);
         record.frame = frame;
         g_record = record;
         g_started = true;
@@ -954,7 +1071,7 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     log_record(record);
     conker::state_hash::frame(rdram, record.frame);
     conker::trace::game_frame(record.frame);
-    test_exit_at(record.frame);
+    test_exit_at(record.frame, input);
 }
 
 // At the start of func_15019F20, the frame's time step, which reads the retraces the frame took

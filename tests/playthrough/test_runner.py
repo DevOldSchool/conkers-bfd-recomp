@@ -23,8 +23,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 10)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 78)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 11)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 80)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -65,6 +65,112 @@ class PlanTests(unittest.TestCase):
         for field, value in [("positions", [[300, 100, 0, 0]]), ("scenes", []), ("completed", [[1, 2, 3]])]:
             with self.assertRaisesRegex(ValueError, field):
                 runner.check_trace(ref, dict(ref, **{field: value}))
+
+
+class CutsceneTests(unittest.TestCase):
+    def setUp(self):
+        self.first = runner.Cutscene(3, 5, 41, 1, True)
+        self.second = runner.Cutscene(5, 6, 41, 2, False)
+        self.log = ("[conker] test cutscenes trace\n"
+                    "[conker] test cutscene begin at frame 3 scene 41 script 1\n"
+                    "[conker] test cutscene end at frame 5 skipped 1\n"
+                    "[conker] test cutscene begin at frame 5 scene 41 script 2\n"
+                    "[conker] test cutscene end at frame 6 skipped 0\n")
+
+    def test_back_to_back_scripts(self):
+        cuts = runner.read_cutscenes(self.log, "trace", 8)
+        self.assertEqual(cuts, [self.first, self.second])
+        self.assertEqual(runner.gameplay(list(range(1, 8)), cuts), [1, 2, 6, 7])
+        self.assertEqual(runner.gameplay([1, 2], []), [1, 2])
+
+    def test_reject_missing_support_or_incomplete_script(self):
+        for log in ("", self.log.rsplit("[conker]", 1)[0], self.log.replace("frame 5 skipped", "frame 7 skipped"),
+                    self.log.replace("frame 3", "frame 5"), self.log.replace("frame 6", "frame 9")):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                runner.read_cutscenes(log, "trace", 8)
+        with self.assertRaisesRegex(ValueError, "skipped"):
+            runner.read_cutscenes(self.log.replace("trace", "keep"), "keep", 8)
+
+    def test_preserve_non_scene_inputs(self):
+        # Keep L on either side. Drop even a completely neutral script frame.
+        text = runner.regress.replay_text({"input": [runner.press(2, "L", 1), runner.press(4, "B", 1),
+                                                   runner.press(6, "L", 1), runner.press(7, [31, -26], 1)]},
+                                          0, 9, {"SKIP CUTSCENES": False})
+        for mode in ("skip", "keep"):
+            pad, count = runner.gameplay_pad(text, [self.first, self.second], 8, mode)
+            self.assertEqual(count, 5)
+            header, switch, *lines = pad.splitlines()
+            self.assertEqual(header, text.splitlines()[0])
+            self.assertEqual(switch, f"# switch SKIP CUTSCENES={int(mode == 'skip')}")
+            original = text.splitlines()[2:]
+            for i, frame in enumerate((1, 2, 6, 7, 8), 1):
+                self.assertEqual(lines[i - 1], f"{i} " + original[frame - 1].split(" ", 1)[1])
+        with self.assertRaisesRegex(ValueError, "range"):
+            runner.gameplay_pad(text, [self.second, self.first], 8, "skip")
+
+    def test_retimed_compares_every_script_and_gameplay_waypoint(self):
+        # The same two scripts take longer, with an event during the first one.
+        longer = [runner.Cutscene(3, 9, 41, 1, False), runner.Cutscene(9, 12, 41, 2, False)]
+        rows = [["0", "2", "29", "1", "0", "0", "0"]] * 310
+        expected = {"scenes": [[1, 41]], "completed": [[4, 41, 0]], "end": 305}
+        runner.index_recording(expected, rows[:304], [self.first, self.second])
+        actual = {"scenes": [[1, 41]], "completed": [[8, 41, 0]]}
+        original = [self.first, self.second]
+        runner.check_retimed(expected, original, actual, longer, rows)
+        for wrong in (longer[:1], [runner.Cutscene(3, 9, 41, 5, False), longer[1]],
+                      [runner.Cutscene(4, 9, 41, 1, False), longer[1]]):
+            with self.assertRaisesRegex(ValueError, "cutscene"):
+                runner.check_retimed(expected, original, actual, wrong, rows)
+        for field in ("scenes", "completed"):
+            with self.assertRaisesRegex(ValueError, field):
+                runner.check_retimed(expected, original, dict(actual, **{field: []}), longer, rows)
+        for index in (308, 309):
+            changed = rows[:]
+            changed[index] = ["0", "2", "29", "1", "50", "0", "0"]
+            with self.assertRaisesRegex(ValueError, "positions"):
+                runner.check_retimed(expected, original, actual, longer, changed)
+
+    def test_new_game_opening_paths(self):
+        scenes = [[1, 37], [11, 33], [13, 29], [250, 24]]
+        scripts = [(24, 1), (29, 3), (29, 4), (29, 2), (6, 20), (24, 2), (24, 4), (41, 1)]
+        short = [runner.Cutscene(250, 267, 24, 1, True), runner.Cutscene(267, 283, 41, 1, True)]
+        long = [runner.Cutscene(250 + i * 100, 350 + i * 100, scene, script, False)
+                for i, (scene, script) in enumerate(scripts)]
+        skipped = {"scenes": scenes + [[267, 41]], "completed": [[300, 41, 0]]}
+        kept = {"scenes": scenes + [[350, 29], [650, 6], [750, 24], [950, 41]],
+                "completed": [[956, 41, 191], [1067, 41, 0]]}
+        start = '[conker] event 191 status 0 -> 1 "Introduction" (scene 24, frame 254)\n'
+        skip = start + '[conker] event 191 set "Introduction" (scene 24, frame 270)\n' + \
+            '[conker] event 0 status 0 -> 1 (scene 41, frame 272)\n'
+        keep = start + '[conker] event 0 status 0 -> 1 (scene 41, frame 958)\n'
+        a, ac = runner.opening_branch(skipped, short, "skip", skip)
+        b, bc = runner.opening_branch(kept, long, "keep", keep)
+        self.assertEqual([pair[1] for pair in a["scenes"]], [pair[1] for pair in b["scenes"]])
+        self.assertEqual([e[1:] for e in a["completed"]], [[41, 0]])
+        self.assertEqual([e[1:] for e in b["completed"]], [[41, 0]])
+        self.assertEqual([(c.scene, c.script) for c in ac], [(c.scene, c.script) for c in bc])
+        for route, cuts, mode, log in [(skipped, short, "keep", skip), (kept, long, "skip", keep),
+                                      (kept, long[:4] + long[5:], "keep", keep),
+                                      (skipped, short, "skip", skip.replace("191 set", "192 set"))]:
+            with self.assertRaises(ValueError):
+                runner.opening_branch(route, cuts, mode, log)
+
+    def test_skip_regression(self):
+        ref = {"scenes": [[1, 41]], "completed": [], "gameplay_positions": []}
+        missed = runner.Cutscene(3, 8, 41, 1, False)
+        with self.assertRaisesRegex(ValueError, "lost a working skip"):
+            runner.check_retimed(ref, [self.first], ref, [missed], [], "skip")
+
+    def test_teleport_shortcut_selection(self):
+        entries = runner.chapters()
+        def names(selector):
+            return [name for name, _, _ in runner.choose(entries, [selector])]
+        self.assertEqual(names("teleport"), ["teleport-skip"])
+        self.assertIn("teleport-skip", names("quick"))
+        self.assertNotIn("teleport-keep", names("quick"))
+        self.assertIn("teleport-keep", names("all"))
+        self.assertIn("opening", names("all"))
+        self.assertIn("hungover-scaredy-birdy", names("quick"))
 
 
 class PeerTests(unittest.TestCase):

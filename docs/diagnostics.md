@@ -227,6 +227,14 @@ recompiled functions that called it.
   recording of 5,960 frames replayed twice matched it in every
   `CONKER_FRAME_LOG` field. Without the fixed step a few slow loading frames
   are enough to send the replay elsewhere.
+* The [playthrough runner](../tests/playthrough/README.md#cutscene-timing)
+  uses `CONKER_TEST_CUTSCENES=trace` to log script boundaries and skip fades
+  on offline fixed-step runs. In `skip` or `keep` mode, a replay must contain
+  gameplay inputs only. The runner prepares that log. The input cursor and
+  `CONKER_TEST_EXIT_AT` then count gameplay inputs while the frame log still
+  counts every game frame. The headless shortcut also supplies
+  `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
+  per line. Each placement must be in the current scene during play.
 * `CONKER_FIXED_STEP=1` makes every frame step the game logic by the same
   amount, 2 retraces (1 with `CONKER_60FPS=1`), instead of the retraces the
   frame took, so what happens depends on the input and not on how fast the

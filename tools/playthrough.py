@@ -4,7 +4,7 @@ import argparse
 import concurrent.futures
 import csv
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import itertools
 import json
 import math
@@ -77,11 +77,17 @@ def environment(folder):
     return env
 
 
-def launch(args, folder, replay, end, dumps=(), network=(), token=None):
+def launch(args, folder, replay, end, dumps=(), network=(), token=None, *, cutscenes=None, teleports=()):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
     env.update(CONKER_TEST_SPEED="16", CONKER_TEST_EXIT_AT=str(end))
+    if cutscenes:
+        env["CONKER_TEST_CUTSCENES"] = cutscenes
+    if teleports:
+        path = folder / "teleports.log"
+        path.write_text("".join(" ".join(map(str, row)) + "\n" for row in teleports))
+        env["CONKER_TEST_TELEPORTS"] = str(path)
     if dumps:
         env.update(CONKER_STATE_DUMP_FRAMES=",".join(map(str, dumps)), CONKER_STATE_DUMP_DIR=str(folder))
     if network:
@@ -103,7 +109,14 @@ def finish(process, folder, end, timeout):
         raise ValueError(f"timeout after {timeout}s") from None
     log = (folder / "run.log").read_text(errors="replace")
     require("[conker] heap damaged" not in log, "heap damage reported")
-    require(code == 0 and f"[conker] test exit at frame {end}\n" in log, f"early exit ({code})")
+    # With variable-length cutscenes the caller checks the gameplay input count.
+    exit_at = re.search(r"\[conker\] test exit at frame (\d+)\n", log)
+    if code or not exit_at:
+        error = re.search(r"\[conker\] ((?:refused|invalid) test teleport[^\n]*)", log)
+        raise ValueError(error[1] if error else f"early exit ({code})")
+    if end is None:
+        end = int(exit_at[1])
+    require(int(exit_at[1]) == end, f"expected exit at frame {end}, got {exit_at[1]}")
     require(not re.search(r"net: .*?(?:OUT OF SYNC|DROPPED|dropped from frame|rejoining the session)", log),
             "peer lost or out of sync")
     rows = [line.split() for line in (folder / "frames.log").read_text().splitlines()]
@@ -283,8 +296,8 @@ def check_entry(entry, folder, at, log, scenes):
 
 
 @contextmanager
-def running(*args):
-    process = launch(*args)
+def running(*args, **kwargs):
+    process = launch(*args, **kwargs)
     try:
         yield process
     finally:
@@ -381,30 +394,158 @@ def position(row):
     return tuple(map(float, row[4:7]))
 
 
+def waypoints(rows):
+    return [[frame, *position(row)] for frame, row in enumerate(rows, 1)
+            if frame % 300 == 0 or frame == len(rows)]
+
+
 def trace(log, rows):
     # Ignore VI (wall time), camera and volatile memory. Save the first differing
     # scene, finished event or player waypoint as the place to start investigating.
     transitions = []
-    waypoints = []
     for frame, row in enumerate(rows, 1):
         scene = int(row[2], 16)
         if not transitions or scene != transitions[-1][1]:
             transitions.append([frame, scene])
-        if frame % 300 == 0 or frame == len(rows):
-            waypoints.append([frame, *position(row)])
     completed = [[int(frame), int(scene), int(event)] for event, scene, frame in re.findall(
         r"event (\d+) status [12] -> 3.*?\(scene (\d+), frame (\d+)\)", log)
         if int(frame) < len(rows)]
     require(any(scene not in (37, 33, 29) for _, scene in transitions), "recording never left the title")
-    return {"scenes": transitions, "completed": completed, "positions": waypoints}
+    return {"scenes": transitions, "completed": completed, "positions": waypoints(rows)}
+
+
+def check_positions(expected, actual):
+    for ref, got in itertools.zip_longest(expected, actual):
+        require(ref and got and ref[0] == got[0] and math.dist(ref[1:], got[1:]) < 25,
+                f"positions diverged, expected {ref}, got {got}")
 
 
 def check_trace(expected, actual):
-    for field in ("scenes", "completed", "positions"):
+    for field in ("scenes", "completed"):
         for ref, got in itertools.zip_longest(expected[field], actual[field]):
-            if field == "positions" and ref and got and ref[0] == got[0] and math.dist(ref[1:], got[1:]) < 25:
-                continue
             require(ref == got, f"{field} diverged, expected {ref}, got {got}")
+    check_positions(expected["positions"], actual["positions"])
+
+
+@dataclass(frozen=True)
+class Cutscene:
+    # One-based input frames. end is the first input after the script.
+    start: int
+    end: int
+    scene: int
+    script: int
+    skipped: bool
+
+
+def read_cutscenes(log, mode, end):
+    require(f"[conker] test cutscenes {mode}\n" in log, "rebuild the game for cutscene controls")
+    cuts = []
+    pending = None
+    for line in log.splitlines():
+        if not line.startswith("[conker] test cutscene "):
+            continue
+        begin = re.fullmatch(r"\[conker\] test cutscene begin at frame (\d+) scene (\d+) script (\d+)", line)
+        if begin:
+            require(pending is None, f"missing cutscene end before {begin[1]}")
+            pending = tuple(map(int, begin.groups()))
+            continue
+        stop = re.fullmatch(r"\[conker\] test cutscene end at frame (\d+) skipped ([01])", line)
+        require(stop and pending, f"unexpected cutscene marker {line}")
+        start, scene, script_id = pending
+        cuts.append(Cutscene(start, int(stop[1]), scene, script_id, stop[2] == "1"))
+        pending = None
+    require(pending is None, "recording ends during a cutscene. Finish the scene before closing")
+    validate_cuts(cuts, end)
+    require(mode != "keep" or not any(c.skipped for c in cuts), "game skipped a cutscene in keep mode")
+    return cuts
+
+
+def validate_cuts(cuts, end):
+    previous = 1
+    for c in cuts:
+        require(previous <= c.start < c.end <= end, f"invalid cutscene range {c.start}..{c.end}")
+        previous = c.end
+
+
+def gameplay(rows, cuts):
+    result = []
+    first = 0
+    for c in cuts:
+        result.extend(rows[first:c.start - 1])
+        first = c.end - 1
+    result.extend(rows[first:])
+    return result
+
+
+def gameplay_pad(text, cuts, end, mode):
+    # Preserve every port and header setting except the skip permission in skip mode.
+    validate_cuts(cuts, end)
+    headers, inputs = [], []
+    for line in text.splitlines():
+        if line.startswith("#"):
+            if mode == "skip" and line == "# switch SKIP CUTSCENES=0":
+                line = "# switch SKIP CUTSCENES=1"
+            headers.append(line)
+        else:
+            inputs.append(line.split(maxsplit=1)[1])
+    inputs = gameplay(inputs[:end], cuts)
+    require(len(inputs) > 1, "no gameplay in recording")
+    return "\n".join(headers + [f"{i} {row}" for i, row in enumerate(inputs, 1)]) + "\n", len(inputs)
+
+
+def index_recording(expected, rows, cuts):
+    expected.update(cutscenes=[asdict(c) for c in cuts], gameplay_positions=waypoints(gameplay(rows, cuts)))
+
+
+def opening_branch(route, cuts, mode=None, log=""):
+    # New Game's normal skip handler goes straight from the throne to Hungover,
+    # bypassing the pub and walk home. Check that fork before comparing gameplay.
+    path = [scene for _, scene in route["scenes"]]
+    if path[:4] != [37, 33, 29, 24]:
+        return route, cuts
+    wake = next((i for i, c in enumerate(cuts) if (c.scene, c.script) == (41, 1)), None)
+    require(wake and 41 in path and cuts[0].scene == 24 and cuts[0].script == 1,
+            "missing New Game opening or wake-up")
+    require(all(cuts[i].end == cuts[i + 1].start for i in range(wake)), "input gap during New Game")
+    intro = [(c.scene, c.script) for c in cuts[:wake]]
+    if mode == "keep":
+        require(path[:8] == [37, 33, 29, 24, 29, 6, 24, 41] and
+                intro == [(24, 1), (29, 3), (29, 4), (29, 2), (6, 20), (24, 2), (24, 4)],
+                f"incomplete New Game opening {intro}")
+    if mode == "skip":
+        require(path[4:5] == [41] and intro == [(24, 1)] and cuts[0].skipped, "opening skip failed")
+        require(re.search(r"event 191 set .*?\(scene 24, frame \d+\)", log), "opening skip lost event 191")
+    if mode:
+        # Event 191's completion is not always logged across the load. Check
+        # the start of the introduction and the handover to training.
+        require(event_after(log, 24, 191, 1, cuts[0].start) < cuts[0].end, "introduction never started")
+        require(event_after(log, 41, 0, 1, cuts[wake].start) < cuts[wake].end, "training never started at wake-up")
+    # Only fold the non-interactive sequence. Keep the first playable scene and
+    # every subsequent script, event and player waypoint under the usual checks.
+    scenes = route["scenes"][:4] + route["scenes"][path.index(41):]
+    completed = [e for e in route["completed"] if not (e[1:] == [41, 191] and e[0] < cuts[wake].end)]
+    opening_cut = Cutscene(cuts[0].start, cuts[wake].start, 24, 1, cuts[0].skipped)
+    return dict(route, scenes=scenes, completed=completed), [opening_cut, *cuts[wake:]]
+
+
+def check_retimed(expected, original, actual, cuts, rows, mode=None, log=""):
+    expected, original = opening_branch(expected, original)
+    actual, cuts = opening_branch(actual, cuts, mode, log)
+    # Script starts must line up on the gameplay clock. The frame on which a
+    # cutscene completes an event can change when the game's skip handler runs.
+    elapsed = actual_elapsed = 0
+    for ref, got in itertools.zip_longest(original, cuts):
+        require(ref and got and (ref.scene, ref.script, ref.start - elapsed) ==
+                (got.scene, got.script, got.start - actual_elapsed),
+                f"cutscene diverged, expected {ref}, got {got}")
+        if mode == "skip" and ref.skipped:
+            require(got.skipped, f"lost a working skip in scene {got.scene}, script {got.script}")
+        elapsed += ref.end - ref.start
+        actual_elapsed += got.end - got.start
+    for field in ("scenes", "completed"):
+        require([item[1:] for item in expected[field]] == [item[1:] for item in actual[field]],
+                f"{field} changed, got {actual[field]}")
+    check_positions(expected["gameplay_positions"], waypoints(gameplay(rows, cuts)))
 
 
 def record(args, image):
@@ -418,7 +559,9 @@ def record(args, image):
         if args.unlocked:
             (saves / "conker_us.bin").write_bytes(image)
         env = environment(folder)
-        env.update(CONKER_FRAME_INPUT_LOG=str(target / "pad.log"), CONKER_DISPLAY="windowed")
+        mode = args.cutscenes or "trace"
+        env.update(CONKER_FRAME_INPUT_LOG=str(target / "pad.log"), CONKER_DISPLAY="windowed",
+                   CONKER_TEST_CUTSCENES=mode)
         print("Play the route, then close the game normally. The test profile is disposable.", flush=True)
         with (folder / "run.log").open("w") as log:
             subprocess.run([args.binary, args.rom], env=env, cwd=folder, stdout=log,
@@ -432,8 +575,15 @@ def record(args, image):
         end = min(len(rows) + 1, count)
         expected = trace(output, rows[:end - 1])
         expected.update(unlocked=args.unlocked, end=end)
+        try:
+            cuts = read_cutscenes(output, mode, end)
+            index_recording(expected, rows[:end - 1], cuts)
+        except ValueError as exc:
+            print(f"Saved original timing without cutscene markers ({exc}).")
         (target / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
         print(f"Recorded {end} frames and {len(expected['completed'])} event completions in {target}")
+        if args.cutscenes:
+            require("cutscenes" in expected, "could not verify the requested cutscene mode. Your take is saved")
 
 
 def input_length(path):
@@ -448,24 +598,78 @@ def input_length(path):
     return count
 
 
+def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=()):
+    if unlocked:
+        saves = folder / "conker-recomp-data/saves"
+        saves.mkdir(parents=True, exist_ok=True)
+        (saves / "conker_us.bin").write_bytes(unlock(chapters()))
+    timed = mode in ("skip", "keep")
+    with running(args, folder, pad, end, dumps, cutscenes=mode, teleports=teleports) as proc:
+        log, scenes, rows = finish(proc, folder, None if timed else end, (300 if timed else 90) + end // 60)
+    loaded = re.search(r"replaying (\d+) frames", log)
+    require(loaded and int(loaded[1]) >= end, "incomplete input replay")
+    cuts = read_cutscenes(log, mode, len(rows) + 1) if mode else []
+    if timed:
+        count = len(rows) + 1 - sum(c.end - c.start for c in cuts)
+        require(count == end, f"expected {end} gameplay inputs, got {count}")
+    return log, scenes, rows, cuts
+
+
 def replay_recording(args, folder):
     expected = json.loads((args.replay / "expected.json").read_text())
     end = expected["end"]
-    pad = args.replay / "pad.log"
-    require(1 < end <= input_length(pad), "truncated recording")
-    if expected["unlocked"]:
-        saves = folder / "conker-recomp-data/saves"
-        saves.mkdir(parents=True)
-        (saves / "conker_us.bin").write_bytes(unlock(chapters()))
-    with running(args, folder, pad.read_text(), end) as proc:
-        log, _, rows = finish(proc, folder, end, 90 + end // 60)
-    loaded = re.search(r"replaying (\d+) frames", log)
-    require(loaded and int(loaded[1]) >= end, "incomplete input replay")
-    check_trace(expected, trace(log, rows))
+    path = args.replay / "pad.log"
+    require(1 < end <= input_length(path), "truncated recording")
+    pad = path.read_text()
+    indexed = "cutscenes" in expected
+    if not args.cutscenes or not indexed:
+        # Discover markers for older takes only after an exact replay passes.
+        # Leave the original files untouched.
+        baseline = folder / "baseline" if args.cutscenes else folder
+        mode = "trace" if args.cutscenes or indexed else None
+        log, _, rows, cuts = play_inputs(args, baseline, pad, end, expected["unlocked"], mode)
+        check_trace(expected, trace(log, rows))
+        if indexed:
+            require(expected["cutscenes"] == [asdict(c) for c in cuts], "recorded cutscene timing changed")
+        if not args.cutscenes:
+            if not indexed:
+                return
+            return dict(cutscenes="recorded", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=end)
+        index_recording(expected, rows, cuts)
+    original = [Cutscene(**item) for item in expected["cutscenes"]]
+    pad, count = gameplay_pad(pad, original, end, args.cutscenes)
+    log, _, rows, cuts = play_inputs(args, folder, pad, count, expected["unlocked"], args.cutscenes)
+    check_retimed(expected, original, trace(log, rows), cuts, rows, args.cutscenes, log)
+    return dict(cutscenes=args.cutscenes, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, recorded_frames=end)
+
+
+def teleport(args, folder, entry, mode):
+    # Scaredy Birdy. Land just outside Birdy's trigger and the first B pad.
+    # Dropping directly on them misses the conversation or the pad tutorial.
+    inputs = select(entry)
+    at = inputs[-1]["at"]
+    points = [(860, 41, 690, 45, 1493), (930, 41, 898, 51, 1020), (1060, 41, 1739, 20, 1308)]
+    inputs.extend([press(885, [0, -80], 21), press(950, [0, 80], 17)])
+    inputs.extend(press(i, "B") for i in (985, 1005, 1025, 1045, 1085, 1110))
+    end = 1150
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode, [at - 2], points)
+    path = check_entry(entry, folder, at, log, scenes)
+    require(path == [29, 41], f"unexpected route {path}")
+    require(log.count("[conker] teleport: scene 41 to ") == len(points), "missed a teleport")
+    scripts = [(c.scene, c.script) for c in cuts]
+    require(scripts == [(41, i) for i in range(1, 8)], f"unexpected Scaredy Birdy scripts {scripts}")
+    require(all(c.skipped == (mode == "skip") for c in cuts), "wrong cutscene skip behavior")
+    completed = [e for f, scene, e in trace(log, rows)["completed"] if scene == 41 and f > at]
+    require(completed == [0, 2, 3, 1], f"unexpected training events {completed}")
+    require(math.dist(position(rows[-1]), (1739, 19, 1308)) < 25, "missed second pad")
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
 
 
 def cases(entries):
     image = unlock(entries)
+    for mode in ("skip", "keep"):
+        yield f"teleport-{mode}", "teleport", lambda args, folder, m=mode: teleport(args, folder, entries[0], m)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -479,11 +683,13 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "teleport-skip"}
     chosen = set()
     for selector in selectors:
         if selector == "all":
             chosen.update(names)
+        elif selector == "teleport":
+            chosen.add("teleport-skip")
         elif selector == "quick":
             chosen.update(quick)
         elif selector in groups:
@@ -499,10 +705,11 @@ def run_case(args, case):
     name, group, test = case
     start = time.monotonic()
     error = ""
+    details = {}
     with tempfile.TemporaryDirectory(prefix=name + "-", dir=args.output) as tmp:
         folder = Path(tmp)
         try:
-            test(args, folder)
+            details = test(args, folder) or {}
         except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
             error = str(exc)
         if error or args.keep:
@@ -519,14 +726,17 @@ def run_case(args, case):
                         log.replace(target)
     outcome = "FAIL" if error else "PASS"
     seconds = round(time.monotonic() - start, 1)
-    print(f"{outcome} {name} ({seconds}s) {error}".rstrip(), flush=True)
-    return dict(name=name, group=group, passed=not error, seconds=seconds, error=error)
+    note = ""
+    if details:
+        note = f"{details['frames']} frames, {details['skipped']}/{details['scripts']} cutscenes skipped"
+    print(f"{outcome} {name} ({seconds}s) {error or note}".rstrip(), flush=True)
+    return dict(name=name, group=group, passed=not error, seconds=seconds, error=error, **details)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help="quick, entry, story, local, online, all, chapter prefix or case name")
+                        help="quick, teleport, entry, story, local, online, all, chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
     parser.add_argument("--binary", type=Path, default=regress.DEFAULT_BINARY)
@@ -536,7 +746,18 @@ def main():
     movies.add_argument("--record", type=Path, help="play once with an RT64 binary and save a new reference directory")
     movies.add_argument("--replay", type=Path, help="check a trusted reference directory instead of built-in cases")
     parser.add_argument("--unlocked", action="store_true", help="start --record with CHAPTERS unlocked")
+    parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep"),
+                        help="record or replay as played (default), request early skips, or watch in full. "
+                             "The teleport test defaults to skip.")
     args = parser.parse_args()
+    if args.cutscenes == "recorded":
+        if not (args.record or args.replay):
+            parser.error("--cutscenes recorded needs --record or --replay")
+        args.cutscenes = None
+    if args.cutscenes and not (args.record or args.replay):
+        if args.selectors != ["teleport"]:
+            parser.error("--cutscenes applies to teleport, --record or --replay")
+        args.selectors = ["teleport-" + args.cutscenes]
     if (args.record or args.replay) and (args.selectors or args.list):
         parser.error("record and replay run separately from built-in cases")
     if args.unlocked and not args.record:
@@ -551,6 +772,8 @@ def main():
     if args.list:
         goals = {e.key: f"scene {e.scene} | guide goal | {e.objective}" for e in entries}
         for name, group, _ in selected:
+            if group == "teleport":
+                goals[name] = "Hungover / Scaredy Birdy | Birdy and both pads"
             print(f"{group:7} {name}  {goals.get(name, '')}")
         return 0
     if args.jobs < 1:
@@ -577,7 +800,7 @@ def main():
         results = list(executor.map(lambda case: run_case(args, case), selected))
     (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     summary = ["## Playthrough checks", ""]
-    labels = {"entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
+    labels = {"teleport": "Scaredy Birdy shortcuts", "entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
               "online": "Loopback matches", "recording": "Recorded routes"}
     for group, label in labels.items():
         subset = [r for r in results if r["group"] == group]

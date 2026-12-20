@@ -22,7 +22,7 @@ bool skip_cutscenes_enabled() { return g_enabled.load(std::memory_order_relaxed)
 }  // namespace
 
 // func_1501E05C decides whether the running cutscene script may be skipped this frame. The intro
-// (scene 0x21) has a rule of its own, left alone (see intro_skip.cpp). Otherwise it wants L held
+// (scene 0x21) has a rule of its own, left alone (see intro_skip.cpp). Otherwise it wants a new L press
 // (D_800BE710 & 0x20), D_800C3C9C clear, and then func_1501D2C4(scene, script) to say the script
 // has been watched: its bit in the scene's 64-bit mask at D_800C3A60, which func_1501D258 sets as
 // a script plays. The remaining conditions stay: more than 30 ticks of the script left (unless
