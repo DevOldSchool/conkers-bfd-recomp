@@ -26,6 +26,37 @@ The log (`last-run.log` for the app) lists each mod as on or off
 (`[conker] mod <id> <version>: on`), shows `Loading mod <id>` for each one
 that loads, and the game shows a message if a mod fails to load.
 
+### RecompLauncher
+
+In Game Settings use **Open Mods Folder** for code mods (`.nrm`) and RT64
+texture packs (`.rtz`). **Open Texture Packs Folder** accepts `.rtz`, `.zip`
+and unpacked RT64 folders. Restart after adding or removing a pack. The
+GRAPHICS page's TEXTURE PACKS switch covers both folders. Code mods still
+start disabled. Launcher and standalone installations have separate folders.
+
+### Distributing mods
+
+Name **Conker's Bad Fur Day: Recompiled by DevOldSchool** and the tested
+release in your instructions. A `.nrm` for another Conker project can depend on
+different functions and symbols. This port uses `game_id = "conker"` and
+rejects mods that need native libraries. ROM patches are a separate format.
+
+The [RecompLauncher mod installer](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#mods)
+supports one loader and destination per profile. The `nrm` loader can use our
+existing `folders.mods` path for both `.nrm` and `.rtz` files. Keep each pack
+as an intact `.rtz` inside the distribution archive. See
+[texture pack priority](enhancements.md#texture-packs).
+
+For a dedicated [Thunderstore community](https://wiki.thunderstore.io/ecosystem/adding-a-new-game),
+use a [package ZIP](https://wiki.thunderstore.io/mods/creating-a-package) with
+`manifest.json`, `README.md`, a 256×256 `icon.png` and the intact `.nrm` or `.rtz` at the
+root. Keep the mod ID and filename stable between versions. Before enabling a
+store in `recomplauncher.json`, test install, enable, restart, update and removal
+with a mod built against this port. The shared
+[GameBanana page](https://gamebanana.com/games/19826) also lists ROM patches and
+[mods for Reloaded](https://gamebanana.com/mods/745428), so its game ID alone
+doesn't establish compatibility.
+
 ## Built-in mods
 
 The packaged builds carry the Speedrun mod (`mods/speedrun`, below) inside

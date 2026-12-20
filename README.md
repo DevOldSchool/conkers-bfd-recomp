@@ -6,9 +6,20 @@ made it: the same look, sound and feel, running natively. On top of that
 come a few small quality-of-life changes, such as widescreen, higher
 resolutions, sharper text and menus and skippable cutscenes, listed under
 [Enhancements](#enhancements). They stay out of the way of the original
-style, and most can be switched off. MULTI can also be played online, across
-macOS, Windows and Linux ([docs/online-play.md](docs/online-play.md)), and code mods can be added
-([docs/modding.md](docs/modding.md)).
+style, and most can be switched off. You can also add [code mods](docs/modding.md).
+
+## Cross-platform online multiplayer
+
+**Up to four players can play MULTI together across Windows, macOS, Linux
+and [PlayStation 5 (homebrew)](https://github.com/DevOldSchool/conkers-bfd-recomp-ps).**
+Any combination of Windows PCs, Macs, Linux PCs, Steam Decks and PS5s can
+join the same match.
+
+Any player can host on a local network or over the internet. Everyone needs
+a compatible game version, their own US ROM and mods turned off.
+[Check which versions match and learn how to host or join](docs/online-play.md).
+
+## About the port
 
 It is a static recompilation built with
 [N64Recomp](https://github.com/N64Recomp/N64Recomp) and
@@ -38,27 +49,79 @@ Platforms:
 
 ## Playing
 
-Download the build for your system from the releases, or build it yourself
-(below). No game data comes with it: the first time it starts, the game asks
-for your own US ROM and keeps a copy in its data folder, with the saves,
-settings, mods and logs:
+Bring your own US Nintendo 64 ROM (`.z64`, `.v64` or `.n64`). The first time
+you play, select the file when asked. The game keeps a local copy.
+No game data comes with the download.
 
-* macOS: `~/Library/Application Support/ConkersBadFurDayRecompiled`
-* Windows: `%LOCALAPPDATA%\ConkersBadFurDayRecompiled`
-* Linux: `~/.local/share/ConkersBadFurDayRecompiled`
+### Using RecompLauncher
 
-The builds are not signed by Apple or Microsoft, so the first start needs a
-step more:
+In [RecompLauncher](https://recomplauncher.com/game/conkers-bfd-recomp),
+select your US ROM in **Easy Setup**. From the launcher you can adjust
+graphics, frame rate and volume, manage save backups and open your mods
+and texture pack folders.
 
-* macOS: open the app once, then in System Settings > Privacy & Security
-  choose Open Anyway.
-* Windows: before extracting, right-click the zip, choose Properties, tick
-  Unblock and press OK. If SmartScreen still stops the game, choose More
-  info, then Run anyway.
-* Linux: run `install.sh` in the folder to add the game to your applications.
+### Installing by hand
 
-To play it from your Steam library (Steam Deck, Big Picture), run the Add to
-Steam script that comes with the game: see [docs/steam.md](docs/steam.md).
+Choose a download from [Releases](https://github.com/DevOldSchool/conkers-bfd-recomp/releases).
+The source archives are for building the game. If the release includes
+`SHA256SUMS.txt`, compare the SHA-256 of your download with the line for
+its exact filename before opening it. On Windows use `Get-FileHash` in
+PowerShell, on macOS `shasum -a 256`, or on Linux `sha256sum`, followed
+by the path to your download. If the hashes differ, stop and download again.
+
+* **Windows** — Choose the `windows-x64.zip` for Intel or AMD, or
+  `windows-arm64.zip` for Windows on ARM. Extract the entire ZIP and open
+  `ConkersBadFurDayRecompiled.exe` from the extracted folder. The build is
+  unsigned. If Windows blocks a verified download, check the ZIP's
+  Properties for **Unblock** before extracting it again.
+* **macOS** — On Apple silicon, extract the `macos.zip`, move the app into
+  Applications and open it. If macOS blocks the unnotarised app and you
+  trust the download, choose **Open Anyway** in System Settings >
+  Privacy & Security after the first attempt.
+* **Linux and Steam Deck** — Choose `amd64` for Intel, AMD or Steam Deck
+  and `arm64` for ARM PCs. In Desktop Mode, mark the `.AppImage` executable
+  in its file properties and double-click it. If FUSE is unavailable, run
+  it with `--appimage-extract-and-run` or extract the `.tar.gz` into a
+  permanent folder and run `./install.sh` there to add a shortcut.
+
+### Updating or moving saves
+
+Close the game and back up the **saves** folder before updating, moving or
+uninstalling. Keep the backup outside the installation. Use the same launcher
+to update, or replace the standalone program files and keep your data folder.
+For online MULTI, everyone needs the same game version.
+
+**Back up or sync only the saves folder.** Its parent also contains the
+stored ROM and may contain private online keys. Check the folder your
+backup tool selected before enabling sync.
+
+**Default standalone save folders**
+
+* macOS: `~/Library/Application Support/ConkersBadFurDayRecompiled/conker-recomp-data/saves`
+* Windows: `%LOCALAPPDATA%\ConkersBadFurDayRecompiled\conker-recomp-data\saves`
+* Linux: `~/.local/share/ConkersBadFurDayRecompiled/conker-recomp-data/saves` (or
+  `$XDG_DATA_HOME/ConkersBadFurDayRecompiled/conker-recomp-data/saves` if set)
+
+On Windows and Linux, an existing `conker-recomp-data` in the working
+folder takes precedence for standalone launches. In RecompLauncher, choose
+**Open Saves Folder** or look in the installation under
+`recompdata/conker-recomp-data/saves`.
+
+**If progress seems to be missing**, check both locations before starting
+a new game. An older installation may still use the standalone folder.
+With the game closed, back up both folders, then copy `conker_us.bin` and
+its matching `conker_us.resume` (if present) together into the new saves
+folder. Avoid mixing a resume file from one playthrough with another save.
+Check your progress before removing the old installation.
+
+Review individual logs before sharing them. RecompLauncher's **Open Logs
+Folder** opens the full data folder, which also contains your ROM and
+private data. Never upload that whole folder.
+
+### Steam, texture packs and in-game settings
+
+To play from Steam, add the AppImage as a non-Steam game or use the Add to
+Steam script in the ZIP or tarball. See [docs/steam.md](docs/steam.md).
 
 An HD texture pack is available separately: see
 [conkers-bfd-hd-texture-pack](https://github.com/DevOldSchool/conkers-bfd-hd-texture-pack).

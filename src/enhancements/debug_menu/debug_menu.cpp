@@ -98,6 +98,7 @@
 #include "enhancements/switches.hpp"
 #include "build_version.h"
 #include "json/json.hpp"
+#include "platform/config_line.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/gpu_faults.hpp"
 #include "platform/input.hpp"
@@ -1203,9 +1204,9 @@ std::string report_json(uint8_t* rdram) {
     nlohmann::json display = nlohmann::json::object();
     std::ifstream display_file(conker::resume::data_folder() / "display.cfg");
     for (std::string setting; std::getline(display_file, setting);) {
-        const size_t equals = setting.find('=');
-        if (equals != std::string::npos) {
-            display[setting.substr(0, equals)] = setting.substr(equals + 1);
+        const auto [key, value] = conker::config_line(setting);
+        if (!key.empty()) {
+            display[key] = value;
         }
     }
     settings["display_cfg"] = display;

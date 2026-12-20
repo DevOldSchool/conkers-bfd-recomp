@@ -22,8 +22,8 @@
 // view, so an object can appear late at the far sides.
 //
 // Texture packs in RT64's replacement format (a folder, .rtz or .zip with an rt64.json that maps
-// texture hashes to images) are loaded from conker-recomp-data/texture_packs under the working
-// directory, in name order; where two packs replace the same texture the later name wins.
+// texture hashes to images) load from mods (.rtz only) then texture_packs, in name order within
+// each folder. Where two packs replace the same texture the later pack wins.
 // CONKER_TEXTURE_PACKS=0 loads none. Before them come the built-in sharper font and menus, made from
 // the ROM (src/enhancements/sharp_font/sharp_font.cpp, src/enhancements/sharp_menus/sharp_menus.cpp),
 // so a pack can replace them. They load with the first graphics task, once the game has loaded the
@@ -47,6 +47,7 @@
 #endif
 #include "platform/renderer_rt64.hpp"
 #include "platform/data_folder.hpp"
+#include "platform/texture_pack_paths.hpp"
 #include "platform/present_focus.hpp"
 #include "platform/render_debug.hpp"
 #include "runtime/memory.hpp"
@@ -332,18 +333,7 @@ Packs find_packs() {
     }
     const char* setting = std::getenv("CONKER_TEXTURE_PACKS");
     if (setting == nullptr || std::string(setting) != "0") {
-        const std::filesystem::path dir = conker::data_folder() / "texture_packs";
-        std::error_code error;
-        for (const auto& entry : std::filesystem::directory_iterator(dir, error)) {
-            const std::string name = entry.path().filename().string();
-            std::string extension = entry.path().extension().string();
-            std::transform(extension.begin(), extension.end(), extension.begin(), ::tolower);
-            if (!name.starts_with(".") &&
-                (entry.is_directory() || extension == ".rtz" || extension == ".zip")) {
-                packs.user.push_back(entry.path());
-            }
-        }
-        std::sort(packs.user.begin(), packs.user.end());
+        packs.user = conker::renderer::texture_pack_paths(conker::data_folder());
     }
     return packs;
 }

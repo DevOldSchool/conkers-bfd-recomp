@@ -1,4 +1,5 @@
 #include "platform/display_mode.hpp"
+#include "platform/config_line.hpp"
 #include "platform/data_folder.hpp"
 
 #include <algorithm>
@@ -108,9 +109,7 @@ Mode startup_mode() {
     Mode mode = Mode::Fullscreen;
     std::ifstream file(config_path());
     for (std::string line; std::getline(file, line);) {
-        const size_t equals = line.find('=');
-        const std::string key = equals == std::string::npos ? "mode" : line.substr(0, equals);
-        const std::string value = equals == std::string::npos ? line : line.substr(equals + 1);
+        const auto [key, value] = conker::config_line(line, "mode");
         if (key == "mode") {
             if (!parse_mode(value, &mode)) {
                 std::fprintf(stderr, "[conker] %s: unknown mode '%s'\n", config_path().string().c_str(), value.c_str());

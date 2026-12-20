@@ -21,6 +21,7 @@
 // rates.
 #include <atomic>
 #include "net/net_play.hpp"
+#include "platform/config_line.hpp"
 #include "platform/data_folder.hpp"
 #include <cmath>
 #include <cstdint>
@@ -89,12 +90,7 @@ Settings& settings() {
         auto* result = new Settings;
         std::ifstream file(config_path());
         for (std::string line; std::getline(file, line);) {
-            const size_t equals = line.find('=');
-            if (equals == std::string::npos) {
-                continue;
-            }
-            const std::string key = line.substr(0, equals);
-            const std::string value = line.substr(equals + 1);
+            const auto [key, value] = conker::config_line(line);
             if (key == "fps") {
                 result->sixty.store(value == "60");
             } else if (key == "smooth") {

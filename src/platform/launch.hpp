@@ -23,6 +23,9 @@ bool from_desktop();
 //   Windows: %LOCALAPPDATA%\ConkersBadFurDayRecompiled, with the same exception as Linux.
 void enter_data_folder();
 
+// Also used when RecompLauncher supplies the working folder instead of the OS.
+void start_log(const std::filesystem::path& folder);
+
 // Windows only: when the x64 build runs under emulation on an ARM PC, says that the ARM64 build
 // runs faster, in the log every time and in a window the first time (or every time from a terminal,
 // only in the log). Call after enter_data_folder(). Elsewhere it does nothing.
