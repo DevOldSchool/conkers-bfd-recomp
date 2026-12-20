@@ -1,7 +1,7 @@
 # Playthrough tests
 
 Run `python3 tools/playthrough.py` after a change. It starts one subchapter
-per chapter, takes shortcuts through Scaredy Birdy and Pan Handled, and
+per chapter, takes shortcuts through all three Hungover sections, and
 plays a two-player local deathmatch. Run the whole plan before a release
 or after changing shared engine code.
 
@@ -23,18 +23,20 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 12 checks |
+| `quick` | Default sample of 13 checks |
 | `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
 | `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
 | `teleport-pan-handled` | Answer the tutorials, stun and collect the key, unlock the door and leave |
 | `teleport-pan-handled --cutscenes keep` | Same shortcut with the door cutscene in full |
+| `teleport-gargoyle` | Knock the gargoyle off the bridge, use the switch and exit to Windy |
+| `teleport-gargoyle --cutscenes keep` | Same shortcut with all nine scripts playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
 | `story` | Fresh New Game through Scaredy Birdy, then a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 82 checks, including both modes of each shortcut |
+| `all` | All 84 checks, including both modes of each shortcut |
 
 The game runs muted at 30 fps with fixed steps. Offline runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -67,6 +69,13 @@ status on failure. Failed cases keep diagnostic logs there. Keep those private.
   back to scene 41. The door events can complete inside the room even if
   Conker never exits. This test covers the effect of the responses. It
   cannot tell whether the text or button icons were drawn correctly.
+* **Gargoyle shortcut** walks into the conversation, swings the pan and
+  checks that the gargoyle falls from the bridge. It skips the jumps to
+  the switch and back. Conker must still use the switch and walk out.
+  Event 6 finishes during the conversation. Placing Conker near the exit
+  can get him to Windy without solving the puzzle. The test requires
+  events 6, 7 and 192 in order, the throne room sequence (scene 24) and
+  the correct arrival position in Windy (scene 6).
 * **Opening** selects New Game with no save, watches the opening through the pub
   and the walk home, then steers around the fence to Birdy. It skips dialogue,
   uses both context pads and checks event progression through event 1 status 3
@@ -141,7 +150,7 @@ still reaches the recorded point.
 
 ### Cutscene timing
 
-Use `--cutscenes` with `--record`, `--replay`, `teleport` or `teleport-pan-handled`.
+Use `--cutscenes` with `--record`, `--replay` or any one teleport shortcut.
 Rebuild the standalone RT64 and headless binaries after updating the runner.
 
 | Mode | Recording | Replay |
@@ -170,8 +179,14 @@ position every 300 gameplay frames and at the end. New Game has two valid
 openings. Keeping it must include the pub and the walk home. Skipping it
 must go directly from the throne to Hungover. The runner checks those paths
 separately, including the start of training, and resumes comparison at
-wake-up. Other route changes caused by a skip can fail the comparison. Check
-the original take before accepting a new route. A take stopped mid-script
+wake-up.
+
+In Gargoyle, skipping the pan hit and the throne room also skips their
+follow-up scripts. Full playback requires scripts 11 → 9 in scene 41 and
+22 → 8 → 9 → 10 in scene 24, with no gameplay between parts of either
+sequence. The runner compares the next playable input after each sequence.
+Other route changes caused by a skip can fail the comparison. Check the
+original take before accepting a new route. A take stopped mid-script
 can still be replayed exactly. Use a complete take to switch timing.
 
 ## CI and remaining release checks

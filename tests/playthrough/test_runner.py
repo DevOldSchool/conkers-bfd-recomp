@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 12)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 82)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 13)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 84)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -55,6 +55,21 @@ class PlanTests(unittest.TestCase):
                 with self.subTest(frame=frame, field=field), patch.dict(states[frame], {field: value}):
                     with self.assertRaisesRegex(ValueError, error):
                         runner.check_pan_interactions(Path("test"))
+
+    def test_gargoyle_must_fall(self):
+        actor = runner.regress.ACTORS + 3 * runner.regress.ACTOR_SIZE
+        model, height = f"u8:{actor + 4:#x}", f"f32:{actor + 0x18:#x}"
+        states = {1: {"scene": 41, model: 142, height: 1711}, 2: {"scene": 41, model: 142, height: -3036}}
+
+        def sample(path):
+            return SimpleNamespace(read=states[int(path.stem[5:])].__getitem__)
+
+        with patch.object(runner.regress, "Dump", side_effect=sample):
+            runner.check_gargoyle_hit(Path("test"), 1, 2)
+            for frame, field, value in [(1, height, -3036), (2, height, 1711), (2, model, 0), (2, "scene", 6)]:
+                with self.subTest(frame=frame, field=field), patch.dict(states[frame], {field: value}):
+                    with self.assertRaisesRegex(ValueError, "gargoyle"):
+                        runner.check_gargoyle_hit(Path("test"), 1, 2)
 
     def test_unlock_record(self):
         image = runner.unlock(self.entries)
@@ -182,6 +197,27 @@ class CutsceneTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 runner.opening_branch(route, cuts, mode, log)
 
+    def test_gargoyle_cutscene_sequences(self):
+        cut = runner.Cutscene
+        skipped = [cut(3, 4, 41, 11, True), cut(6, 7, 24, 22, True), cut(8, 9, 6, 27, True)]
+        full = [cut(3, 5, 41, 11, False), cut(5, 7, 41, 9, False),
+                cut(9, 10, 24, 22, False), cut(10, 11, 24, 8, False),
+                cut(11, 12, 24, 9, False), cut(12, 13, 24, 10, False), cut(14, 16, 6, 27, False)]
+        route = {"scenes": [[1, 41], [6, 24], [8, 6]], "completed": [], "gameplay_positions": [[7, 0, 0, 0]]}
+        rows = [["0", "2", "29", "1", "0", "0", "0"]] * 17
+        runner.check_retimed(route, skipped, route, full, rows, "keep")
+        runner.check_retimed(route, full, route, skipped, rows[:10], "skip")
+        # A manually recorded L press can also come partway through the throne sequence.
+        manual = full[:3] + [cut(10, 11, 24, 8, True), cut(12, 14, 6, 27, False)]
+        runner.check_retimed(route, manual, route, full, rows, "keep")
+        for wrong in (full[:1] + full[2:], full[:5], full[:3] + [cut(10, 11, 24, 9, False)] + full[4:],
+                      [full[0], cut(6, 7, 41, 9, False)] + full[2:],
+                      full[:-1] + [cut(15, 16, 6, 27, False)], skipped):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "cutscene"):
+                runner.check_retimed(route, skipped, route, wrong, rows, "keep")
+        with self.assertRaisesRegex(ValueError, "skip"):
+            runner.check_retimed(route, full, route, full, rows, "skip")
+
     def test_skip_regression(self):
         ref = {"scenes": [[1, 41]], "completed": [], "gameplay_positions": []}
         missed = runner.Cutscene(3, 8, 41, 1, False)
@@ -192,9 +228,8 @@ class CutsceneTests(unittest.TestCase):
         entries = runner.chapters()
         def names(selector):
             return [name for name, _, _ in runner.choose(entries, [selector])]
-        self.assertEqual(names("teleport"), ["teleport-skip"])
-        self.assertEqual(names("teleport-pan-handled"), ["teleport-pan-handled-skip"])
-        for route in ("teleport", "teleport-pan-handled"):
+        for route in ("teleport", "teleport-pan-handled", "teleport-gargoyle"):
+            self.assertEqual(names(route), [route + "-skip"])
             self.assertIn(route + "-skip", names("quick"))
             self.assertNotIn(route + "-keep", names("quick"))
             self.assertIn(route + "-keep", names("all"))

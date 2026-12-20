@@ -529,9 +529,37 @@ def opening_branch(route, cuts, mode=None, log=""):
     return dict(route, scenes=scenes, completed=completed), [opening_cut, *cuts[wake:]]
 
 
+def story_sequences(cuts, mode=None):
+    # The pan hit and The Table Problem each start a sequence. L can end
+    # the whole sequence early. Otherwise every follow-up must start on
+    # the same input frame as the previous script ends, with no gameplay.
+    followups = {(41, 11): (9,), (24, 22): (8, 9, 10)}
+    sequences = []
+    pending = iter(cuts)
+    for first in pending:
+        tail = followups.get((first.scene, first.script))
+        if not tail:
+            sequences.append(first)
+            continue
+        if mode:
+            require(first.skipped == (mode == "skip"), f"wrong cutscene skip behavior for {first}")
+        last = first
+        for script_id in tail:
+            if last.skipped:
+                break
+            part = next(pending, None)
+            require(part and (part.scene, part.script, part.start) == (first.scene, script_id, last.end),
+                    f"expected cutscene {first.scene}/{script_id} at frame {last.end}, got {part}")
+            last = part
+        sequences.append(Cutscene(first.start, last.end, first.scene, first.script, last.skipped))
+    return sequences
+
+
 def check_retimed(expected, original, actual, cuts, rows, mode=None, log=""):
     expected, original = opening_branch(expected, original)
     actual, cuts = opening_branch(actual, cuts, mode, log)
+    original = story_sequences(original)
+    cuts = story_sequences(cuts, mode)
     # Script starts must line up on the gameplay clock. The frame on which a
     # cutscene completes an event can change when the game's skip handler runs.
     elapsed = actual_elapsed = 0
@@ -721,9 +749,52 @@ def pan_handled(args, folder, entry, mode):
     return dict(cutscenes=mode, scripts=1, skipped=int(cuts[0].skipped), frames=len(rows) + 1)
 
 
+def check_gargoyle_hit(folder, before, after):
+    actor = regress.ACTORS + 3 * regress.ACTOR_SIZE
+
+    def height(frame):
+        dump = regress.Dump(folder / f"frame{frame}.bin")
+        require(dump.read("scene") == 41 and dump.read(f"u8:{actor + 4:#x}") == 142, "missing gargoyle")
+        return dump.read(f"f32:{actor + 0x18:#x}")
+
+    require(height(before) > 1600, "gargoyle missing from bridge")
+    require(height(after) < -2900, "gargoyle did not fall")
+
+
+def gargoyle(args, folder, entry, mode):
+    # Take the short route through the title and down to the third Hungover row.
+    inputs = [press(t, [80, 0], 3) for t in (103, 117, 135)]
+    inputs.extend([press(154, "A", 3), press(182, [0, -80], 3), press(189, [0, -80], 3), press(208, "A", 3)])
+    at = inputs[-1]["at"]
+    # Walk across the conversation trigger, then approach and hit the gargoyle.
+    # Bypass the jumps to the switch and back, but use B and walk out normally.
+    points = [(310, 41, 1590, 1713, -2950), (450, 41, -509, 2084, -4237), (522, 41, -204, 1727, -2882)]
+    inputs.extend([press(326, [0, 80], 28), press(363, [-78, 18], 24), press(391, "B"),
+                   press(474, "B"), press(544, [60, 60], 36)])
+    end = 635
+    # Dumps use game frames, including the conversation and the fall.
+    before, after = 343, 470 if mode == "skip" else 2360
+    dumps = [at - 2, before, after]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode, dumps, points)
+    path = check_entry(entry, folder, at, log, scenes)
+    require(log.count("[conker] teleport: scene 41 to ") == len(points), "missed a teleport")
+    scripts = [(c.scene, c.script) for c in story_sequences(cuts, mode)]
+    require(scripts == [(41, 12), (41, 11), (41, 10), (24, 22), (6, 27)], f"unexpected Gargoyle scripts {scripts}")
+    require(all(c.skipped == (mode == "skip") for c in cuts), "wrong cutscene skip behavior")
+    check_gargoyle_hit(folder, before, after)
+    # Event 6 finishes during the conversation. A teleport can also get to
+    # Windy without the switch, bypassing the entire throne room sequence.
+    events = [e[1:] for e in trace(log, rows)["completed"] if e[0] > at]
+    require(events == [[41, 6], [41, 7], [6, 192]], f"unexpected Gargoyle events {events}")
+    require(path == [29, 41, 24, 6], f"wrong route to Windy {path}")
+    require(math.dist(position(rows[-1]), (2863, -2472, -4596)) < 25, "wrong Windy entrance")
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
+
+
 SHORTCUTS = {
     "teleport": ("hungover-scaredy-birdy", scaredy_birdy),
     "teleport-pan-handled": ("hungover-pan-handled", pan_handled),
+    "teleport-gargoyle": ("hungover-gargoyle", gargoyle),
 }
 
 
@@ -800,7 +871,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help="quick, teleport, teleport-pan-handled, entry, story, local, online, all, "
+                        help=f"quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
