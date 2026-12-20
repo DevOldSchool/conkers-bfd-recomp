@@ -37,7 +37,7 @@
 #include <vector>
 
 #include "hle/rt64_application.h"
-#include "common/rt64_filesystem_zip.h"
+#include "platform/user_textures.hpp"
 #include "common/rt64_load_types.h"
 #include "common/rt64_tmem_hasher.h"
 #include "enhancements/sharp_menus/menu_art.hpp"
@@ -511,74 +511,28 @@ std::shared_ptr<RT64::FileSystem> make_pack() {
 // packs that replace the large skull and not the death skull: a pack upscales a 32-pixel tile with
 // so little detail poorly or not at all. Each tile is taken from the last pack that has it, as RT64
 // takes it. Nothing if a pack has its own death skull, or no pack has all four tiles at one size.
-std::shared_ptr<RT64::FileSystem> pack_death_skull(const std::vector<std::filesystem::path>& user_packs) {
-    struct UserPack {
-        std::filesystem::path folder;
-        std::unique_ptr<RT64::FileSystem> zip;
-        std::map<uint64_t, std::string> paths;  // from its rt64.json
-    };
-    std::vector<UserPack> packs;  // last first (the last pack wins)
-    for (auto it = user_packs.rbegin(); it != user_packs.rend(); ++it) {
-        UserPack user;
-        std::error_code error;
-        if (std::filesystem::is_directory(*it, error)) {
-            user.folder = *it;
-        } else if (!(user.zip = RT64::FileSystemZip::create(*it, ""))) {
-            continue;
-        }
-        packs.push_back(std::move(user));
-    }
-    const auto read = [](const UserPack& user, const std::string& path, std::vector<uint8_t>& out) {
-        if (user.zip) return user.zip->exists(path) && user.zip->load(path, out);
-        std::ifstream file(user.folder / path, std::ios::binary);
-        if (!file) return false;
-        out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        return !out.empty();
-    };
-    std::vector<uint8_t> bytes;
-    for (UserPack& user : packs) {
-        if (!read(user, "rt64.json", bytes)) continue;
-        const nlohmann::json db = nlohmann::json::parse(bytes.begin(), bytes.end(), nullptr, false);
-        if (!db.is_object() || !db.contains("textures") || !db["textures"].is_array()) continue;
-        for (const nlohmann::json& texture : db["textures"]) {
-            if (!texture.is_object() || !texture.contains("path") || !texture.contains("hashes")) continue;
-            const nlohmann::json& hashes = texture["hashes"];
-            if (!hashes.is_object() || !hashes.contains("rt64") || !hashes["rt64"].is_string()) continue;
-            if (!texture["path"].is_string()) continue;
-            const std::string hex = hashes["rt64"].get<std::string>();
-            if (hex.empty()) continue;
-            user.paths[std::strtoull(hex.c_str(), nullptr, 16)] = texture["path"].get<std::string>();
-        }
-    }
+std::shared_ptr<RT64::FileSystem> pack_death_skull(const memory_pack::UserTextures& packs) {
     const std::optional<menu_art::StoredTile> death_tile = menu_art::load_tile(kDeathSkull);
     if (!death_tile) return nullptr;
     const uint64_t death_hash = hash(*death_tile);
-    for (const UserPack& user : packs) {
-        if (user.paths.count(death_hash)) return nullptr;  // the pack's own
-    }
+    if (packs.contains(death_hash)) return nullptr;
+    std::vector<uint8_t> bytes;
     std::vector<uint64_t> hashes;
     if (!large_skull(hashes)) return nullptr;
     std::vector<menu_art::Image> tiles;
     for (const uint64_t tile_hash : hashes) {
-        bool found = false;
-        for (const UserPack& user : packs) {
-            const auto path = user.paths.find(tile_hash);
-            if (path == user.paths.end() || !read(user, path->second, bytes)) continue;
-            int width = 0, height = 0, channels = 0;
-            unsigned char* rgba = stbi_load_from_memory(bytes.data(), int(bytes.size()), &width, &height, &channels, 4);
-            if (rgba == nullptr) return nullptr;
-            menu_art::Image image(width, height);
-            for (size_t i = 0; i < size_t(width) * height; i++) {
-                const float alpha = rgba[i * 4 + 3];
-                for (int c = 0; c < 3; c++) image.pixels[i * 4 + c] = rgba[i * 4 + c] * alpha / 255.0f;
-                image.pixels[i * 4 + 3] = alpha;
-            }
-            stbi_image_free(rgba);
-            tiles.push_back(std::move(image));
-            found = true;
-            break;
+        if (!packs.load(tile_hash, bytes)) return nullptr;
+        int width = 0, height = 0, channels = 0;
+        unsigned char* rgba = stbi_load_from_memory(bytes.data(), int(bytes.size()), &width, &height, &channels, 4);
+        if (rgba == nullptr) return nullptr;
+        menu_art::Image image(width, height);
+        for (size_t i = 0; i < size_t(width) * height; i++) {
+            const float alpha = rgba[i * 4 + 3];
+            for (int c = 0; c < 3; c++) image.pixels[i * 4 + c] = rgba[i * 4 + c] * alpha / 255.0f;
+            image.pixels[i * 4 + 3] = alpha;
         }
-        if (!found) return nullptr;
+        stbi_image_free(rgba);
+        tiles.push_back(std::move(image));
     }
     const int size = tiles[0].width;
     if (size < kTile || size % kTile != 0) return nullptr;
