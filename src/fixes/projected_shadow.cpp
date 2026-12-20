@@ -43,6 +43,7 @@ bool fence_filter_enabled() {
 // triangles. The ordinary pass still draws every other surface.
 using namespace conker::shadow;
 
+constexpr uint32_t kStoryPlayer = 0x80088720;  // pointer to the active player actor
 constexpr uint32_t kConker = 0x800CC2D0;       // actor 0
 constexpr uint32_t kMultiplayer = 0x800BE616;
 constexpr uint32_t kFrameSet = 0x800BE9C0;     // the alternating graphics buffers
@@ -309,6 +310,31 @@ extern "C" void conker_projected_shadow_light(uint8_t* rdram) {
         return;
     }
     MEM_W(0, kseg0(kNoPointLights)) = MEM_BU(0, kseg0(kCutscenePlaying)) == 1 ? 1 : 0;
+}
+
+// func_15184DF0 fits the 64x64 silhouette to the outermost bones each frame.
+// A flick of the tail can therefore resample even the stationary feet. Give
+// the standing idle (0x0F) room for the full cycle in either facing direction.
+// Keep larger bounds during blends and leave the animated mesh alone.
+extern "C" void conker_idle_shadow_bounds(uint8_t* rdram, recomp_context* ctx) {
+    static const bool enabled = !conker::test_off("idle_shadow");
+    const gpr actor = kseg0(kConker);
+    if (!enabled || ctx->r17 != 0 || MEM_BU(0, kseg0(kMultiplayer)) || MEM_BU(0, kseg0(kCutscenePlaying)) ||
+        uint32_t(MEM_W(0, kseg0(kStoryPlayer))) != kConker || MEM_BU(4, actor) != 0 || MEM_HU(0x84, actor) != 0x0F) {
+        return;
+    }
+
+    // The padded idle reach exceeds 56 during a flick. Allow 60 horizontally
+    // and 124 vertically at the normal 0.5 model scale.
+    const float radius = 120.0f * std::bit_cast<float>(MEM_W(0x14C, actor));
+    const float height = 248.0f * std::bit_cast<float>(MEM_W(0x150, actor));
+    auto expand = [&](int offset, float minimum) {
+        int32_t& bits = MEM_W(offset, ctx->r29);
+        if (std::bit_cast<float>(bits) < minimum) bits = std::bit_cast<int32_t>(minimum);
+    };
+    expand(0xD8, radius);
+    expand(0xD4, height);
+    expand(0xD0, radius);
 }
 
 // One projection per caster. Only Conker in the single-player view gets
