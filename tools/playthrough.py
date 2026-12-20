@@ -5,6 +5,7 @@ import concurrent.futures
 import csv
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from functools import partial
 import itertools
 import json
 import math
@@ -644,7 +645,7 @@ def replay_recording(args, folder):
                 frames=len(rows) + 1, recorded_frames=end)
 
 
-def teleport(args, folder, entry, mode):
+def scaredy_birdy(args, folder, entry, mode):
     # Scaredy Birdy. Land just outside Birdy's trigger and the first B pad.
     # Dropping directly on them misses the conversation or the pad tutorial.
     inputs = select(entry)
@@ -666,10 +667,72 @@ def teleport(args, folder, entry, mode):
     return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
 
 
+def check_pan_interactions(folder):
+    # During both interactive tutorials the player holds item 42 until
+    # the responses are finished. These are ordinary input frames.
+    def sample(frame):
+        return regress.Dump(folder / f"frame{frame}.bin")
+
+    for name, start, end in (("jump", 980, 1138), ("pan", 1490, 1608)):
+        require(sample(start).read("player.item") == 42, f"missing {name} tutorial")
+        require(sample(end).read("player.item") == 0, f"did not finish {name} tutorial")
+
+    # The running key is actor 1 in this room. A hit launches it into the
+    # air. After pickup, +0x65 links it to Conker (slot 0 plus one).
+    key = regress.ACTORS + regress.ACTOR_SIZE
+    hit, carried = sample(1637), sample(1730)
+    for dump in (hit, carried):
+        require(dump.read("scene") == 46 and dump.read(f"u8:{key + 4:#x}") == 140, "missing key in side room")
+    require(hit.read(f"f32:{key + 0x18:#x}") > 50 and hit.read(f"u8:{key + 0x65:#x}") == 0,
+            "pan missed the running key")
+    require(carried.read(f"u8:{key + 0x65:#x}") == 1, "did not pick up the key")
+
+
+def pan_handled(args, folder, entry, mode):
+    inputs = select(entry)
+    at = inputs[-1]["at"]
+    # Cross the training trigger, answer the jump tutorial and enter the room
+    # through the real doorway. Skip the climb between these two stops.
+    points = [(905, 41, 760, 10, -2400), (1140, 41, -240, 737, -5660)]
+    inputs.append(press(926, [0, 80], 31))
+    inputs.extend(press(t, "A") for t in range(970, 1121, 17))
+    inputs.append(press(1160, [0, 80], 28))
+
+    # Chase the key until the pan lesson. Intercept it with B and step
+    # towards it to pick it up. Carry it the last few steps to the door.
+    inputs.extend([press(1200, [65, -50], 270), press(1470, [-50, 65], 50)])
+    inputs.extend(press(t, "A") for t in (1510, 1530, 1550))
+    points.extend([(1610, 46, -563, 4, 570), (1770, 46, 537, 4, 549)])
+    inputs.extend([press(1610, "B"), press(1660, [80, 0], 21), press(1788, [0, 80], 57)])
+
+    end = 1920
+    dumps = [at - 2, 980, 1138, 1490, 1608, 1637, 1730]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode, dumps, points)
+    path = check_entry(entry, folder, at, log, scenes)
+    require(log.count("[conker] teleport: scene ") == len(points), "missed a teleport")
+    check_pan_interactions(folder)
+    require([(c.scene, c.script) for c in cuts] == [(46, 1)], "missing or unexpected door cutscene")
+    require(cuts[0].skipped == (mode == "skip"), "wrong door cutscene skip behavior")
+    events = [e[1:] for e in trace(log, rows)["completed"] if e[0] > at]
+    require(events == [[41, 4], [46, 5], [46, 8]], f"unexpected Pan Handled events {events}")
+    # Both events can finish while Conker is still inside.
+    require(path == [29, 41, 46, 41], f"did not exit the key room correctly {path}")
+    require(math.dist(position(rows[-1]), (-207, 733, -5659)) < 25, "wrong exit position")
+    return dict(cutscenes=mode, scripts=1, skipped=int(cuts[0].skipped), frames=len(rows) + 1)
+
+
+SHORTCUTS = {
+    "teleport": ("hungover-scaredy-birdy", scaredy_birdy),
+    "teleport-pan-handled": ("hungover-pan-handled", pan_handled),
+}
+
+
 def cases(entries):
     image = unlock(entries)
-    for mode in ("skip", "keep"):
-        yield f"teleport-{mode}", "teleport", lambda args, folder, m=mode: teleport(args, folder, entries[0], m)
+    by_key = {e.key: e for e in entries}
+    for name, (key, test) in SHORTCUTS.items():
+        for mode in ("skip", "keep"):
+            yield f"{name}-{mode}", "teleport", partial(test, entry=by_key[key], mode=mode)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -683,13 +746,14 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "teleport-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch"}
+    quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
         if selector == "all":
             chosen.update(names)
-        elif selector == "teleport":
-            chosen.add("teleport-skip")
+        elif selector in SHORTCUTS:
+            chosen.add(selector + "-skip")
         elif selector == "quick":
             chosen.update(quick)
         elif selector in groups:
@@ -736,7 +800,8 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help="quick, teleport, entry, story, local, online, all, chapter prefix or case name")
+                        help="quick, teleport, teleport-pan-handled, entry, story, local, online, all, "
+                             "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
     parser.add_argument("--binary", type=Path, default=regress.DEFAULT_BINARY)
@@ -748,16 +813,16 @@ def main():
     parser.add_argument("--unlocked", action="store_true", help="start --record with CHAPTERS unlocked")
     parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep"),
                         help="record or replay as played (default), request early skips, or watch in full. "
-                             "The teleport test defaults to skip.")
+                             "Teleport shortcuts default to skip.")
     args = parser.parse_args()
     if args.cutscenes == "recorded":
         if not (args.record or args.replay):
             parser.error("--cutscenes recorded needs --record or --replay")
         args.cutscenes = None
     if args.cutscenes and not (args.record or args.replay):
-        if args.selectors != ["teleport"]:
-            parser.error("--cutscenes applies to teleport, --record or --replay")
-        args.selectors = ["teleport-" + args.cutscenes]
+        if len(args.selectors) != 1 or args.selectors[0] not in SHORTCUTS:
+            parser.error("--cutscenes applies to a teleport shortcut, --record or --replay")
+        args.selectors = [args.selectors[0] + "-" + args.cutscenes]
     if (args.record or args.replay) and (args.selectors or args.list):
         parser.error("record and replay run separately from built-in cases")
     if args.unlocked and not args.record:
@@ -773,7 +838,8 @@ def main():
         goals = {e.key: f"scene {e.scene} | guide goal | {e.objective}" for e in entries}
         for name, group, _ in selected:
             if group == "teleport":
-                goals[name] = "Hungover / Scaredy Birdy | Birdy and both pads"
+                key, _ = SHORTCUTS[name.rsplit("-", 1)[0]]
+                goals[name] = goals[key]
             print(f"{group:7} {name}  {goals.get(name, '')}")
         return 0
     if args.jobs < 1:
@@ -800,7 +866,7 @@ def main():
         results = list(executor.map(lambda case: run_case(args, case), selected))
     (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     summary = ["## Playthrough checks", ""]
-    labels = {"teleport": "Scaredy Birdy shortcuts", "entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
+    labels = {"teleport": "Story shortcuts", "entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
               "online": "Loopback matches", "recording": "Recorded routes"}
     for group, label in labels.items():
         subset = [r for r in results if r["group"] == group]

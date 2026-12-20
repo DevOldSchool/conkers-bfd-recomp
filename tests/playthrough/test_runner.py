@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,11 +24,37 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 11)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 80)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 12)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 82)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
+
+    def test_pan_handled_interactions(self):
+        key = runner.regress.ACTORS + runner.regress.ACTOR_SIZE
+        model, height, link = f"u8:{key + 4:#x}", f"f32:{key + 0x18:#x}", f"u8:{key + 0x65:#x}"
+        states = {
+            980: {"player.item": 42}, 1138: {"player.item": 0},
+            1490: {"player.item": 42}, 1608: {"player.item": 0},
+            1637: {"scene": 46, model: 140, height: 95.0, link: 0},
+            1730: {"scene": 46, model: 140, link: 1},
+        }
+
+        def sample(path):
+            fields = states[int(path.stem[5:])]
+            return SimpleNamespace(read=fields.__getitem__)
+
+        with patch.object(runner.regress, "Dump", side_effect=sample):
+            runner.check_pan_interactions(Path("test"))
+            for frame, field, value, error in [
+                (980, "player.item", 0, "missing jump"), (1138, "player.item", 42, "finish jump"),
+                (1490, "player.item", 0, "missing pan"), (1608, "player.item", 42, "finish pan"),
+                (1637, height, 0.0, "pan missed"), (1730, model, 0, "missing key"),
+                (1730, link, 0, "pick up"),
+            ]:
+                with self.subTest(frame=frame, field=field), patch.dict(states[frame], {field: value}):
+                    with self.assertRaisesRegex(ValueError, error):
+                        runner.check_pan_interactions(Path("test"))
 
     def test_unlock_record(self):
         image = runner.unlock(self.entries)
@@ -166,9 +193,11 @@ class CutsceneTests(unittest.TestCase):
         def names(selector):
             return [name for name, _, _ in runner.choose(entries, [selector])]
         self.assertEqual(names("teleport"), ["teleport-skip"])
-        self.assertIn("teleport-skip", names("quick"))
-        self.assertNotIn("teleport-keep", names("quick"))
-        self.assertIn("teleport-keep", names("all"))
+        self.assertEqual(names("teleport-pan-handled"), ["teleport-pan-handled-skip"])
+        for route in ("teleport", "teleport-pan-handled"):
+            self.assertIn(route + "-skip", names("quick"))
+            self.assertNotIn(route + "-keep", names("quick"))
+            self.assertIn(route + "-keep", names("all"))
         self.assertIn("opening", names("all"))
         self.assertIn("hungover-scaredy-birdy", names("quick"))
 

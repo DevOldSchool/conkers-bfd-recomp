@@ -1,9 +1,9 @@
 # Playthrough tests
 
 Run `python3 tools/playthrough.py` after a change. It starts one subchapter
-per chapter, takes a shortcut through Scaredy Birdy and plays a two-player
-local deathmatch. Run the whole plan before a release or after changing
-shared engine code.
+per chapter, takes shortcuts through Scaredy Birdy and Pan Handled, and
+plays a two-player local deathmatch. Run the whole plan before a release
+or after changing shared engine code.
 
 From the repository root, with the normal patches and regenerated code
 (see [building on Linux](../../docs/building-linux.md) or
@@ -23,16 +23,18 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 11 checks |
+| `quick` | Default sample of 12 checks |
 | `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
 | `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
+| `teleport-pan-handled` | Answer the tutorials, stun and collect the key, unlock the door and leave |
+| `teleport-pan-handled --cutscenes keep` | Same shortcut with the door cutscene in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
 | `story` | Fresh New Game through Scaredy Birdy, then a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 80 checks, including both shortcut modes |
+| `all` | All 82 checks, including both modes of each shortcut |
 
 The game runs muted at 30 fps with fixed steps. Offline runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -44,7 +46,7 @@ status on failure. Failed cases keep diagnostic logs there. Keep those private.
 
 ## What a pass means
 
-* **Teleport** goes through CHAPTERS → Hungover → Scaredy Birdy. The
+* **Scaredy Birdy shortcut** goes through CHAPTERS → Hungover → Scaredy Birdy. The
   headless game uses the debug menu's same-scene teleport to place Conker
   near Birdy and each pad. Short stick inputs cross the conversation and
   tutorial triggers. Landing directly on the first pad misses the tutorial.
@@ -54,6 +56,17 @@ status on failure. Failed cases keep diagnostic logs there. Keep those private.
   final position on the second pad. It bypasses most travel and cannot
   catch a blocked path between the stops. The full walking route remains
   in `opening`.
+* **Pan Handled shortcut** starts at the second Hungover row. It skips
+  the climb and uses the normal entrance to the key room (scene 46).
+  The two interactive tutorials need A presses even with early skips.
+  The test checks the player state seen during each lesson and after the
+  responses. It uses B to hit the moving key, checks that the key leaves
+  the ground, and walks over to pick it up. A second sample must show the
+  key attached to Conker. The test then approaches the door with the key.
+  It checks the door cutscene, completed events 4, 5 and 8, and the exit
+  back to scene 41. The door events can complete inside the room even if
+  Conker never exits. This test covers the effect of the responses. It
+  cannot tell whether the text or button icons were drawn correctly.
 * **Opening** selects New Game with no save, watches the opening through the pub
   and the walk home, then steers around the fence to Birdy. It skips dialogue,
   uses both context pads and checks event progression through event 1 status 3
@@ -128,13 +141,13 @@ still reaches the recorded point.
 
 ### Cutscene timing
 
-Use `--cutscenes` with `--record`, `--replay` or `teleport`. Rebuild the
-standalone RT64 and headless binaries after updating the runner.
+Use `--cutscenes` with `--record`, `--replay`, `teleport` or `teleport-pan-handled`.
+Rebuild the standalone RT64 and headless binaries after updating the runner.
 
 | Mode | Recording | Replay |
 | --- | --- | --- |
 | `recorded` (default for takes) | Capture your inputs, including manual skips | Use the original inputs and exact timing checks |
-| `skip` (default for `teleport`) | Press L as soon as the script starts | Ask for skips as soon as scripts start |
+| `skip` (default for shortcuts) | Press L as soon as the script starts | Ask for skips as soon as scripts start |
 | `keep` | Suppress L during scripts | Let scripts finish without skipping |
 
 The game decides when it can skip. Short scripts may play through. The
