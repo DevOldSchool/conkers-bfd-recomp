@@ -1,0 +1,262 @@
+{
+  "description": "60 FPS timing. Inputs and sample frames are in 60 Hz frames from the restored scene. Angle and zoom ranges come from holding the same input for the same time at 30 FPS.",
+  "covers": [
+    "src/enhancements/frame_rate/frame_rate.cpp",
+    "src/enhancements/consistent_controls/mouse_look.cpp",
+    "the 60 FPS hooks in config/us.toml"
+  ],
+  "env": {"CONKER_60FPS": 1},
+  "switches": {"CONSISTENT CONTROLS": 1},
+  "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_steps"}},
+  "matrix": [
+    {
+      "name": "idle-fidget",
+      "description": "Conker adds two retraces to the idle fidget timer once per 30 Hz step.",
+      "start": {"report": "scene41-20261022-101041"},
+      "frames": 30,
+      "expect": [
+        {"at": 21, "value": "u16:0x800CC548", "eq": 0},
+        {"at": 22, "value": "u16:0x800CC548", "eq": 2},
+        {"at": 23, "value": "u16:0x800CC548", "eq": 2},
+        {"at": 24, "value": "u16:0x800CC548", "eq": 4},
+        {"at": 25, "value": "u16:0x800CC548", "eq": 4}
+      ]
+    },
+    {
+      "name": "expression",
+      "description": "Windy. During the opening rise the expression weight of actor 7 holds on alternate frames.",
+      "start": {"report": "scene6-20261022-224036"},
+      "env": {"CONKER_TEST_ASPECT": "16:9"},
+      "switches": {"WIDESCREEN": 1},
+      "frames": 2368,
+      "expect": [
+        {"delta": "u8:0x800CDB02", "from": 2361, "to": 2362, "min": 1},
+        {"delta": "u8:0x800CDB02", "from": 2362, "to": 2363, "min": 0, "max": 0},
+        {"delta": "u8:0x800CDB02", "from": 2363, "to": 2364, "min": 1},
+        {"delta": "u8:0x800CDB02", "from": 2364, "to": 2365, "min": 0, "max": 0},
+        {"delta": "u8:0x800CDB02", "from": 2365, "to": 2366, "min": 1},
+        {"delta": "u8:0x800CDB02", "from": 2366, "to": 2367, "min": 0, "max": 0}
+      ]
+    },
+    {
+      "name": "intro-rain",
+      "description": "The opening storm gains 120 drops per second until it reaches 300.",
+      "start": {"boot": true},
+      "env": {"CONKER_SKIP_INTRO": "0"},
+      "frames": 2710,
+      "expect": [
+        {"at": 2600, "value": "u16:0x800DD436", "min": 100, "max": 132},
+        {"delta": "u16:0x800DD436", "from": 2600, "to": 2660, "min": 120, "max": 120},
+        {"at": 2700, "value": "u16:0x800DD436", "eq": 300}
+      ]
+    },
+    {
+      "name": "vertex-script",
+      "description": "The Vertex lobby script can trigger sound 1670. Only the second retrace of each pair calls the RNG.",
+      "start": {"report": "scene54-20261103-185231"},
+      "env": {"CONKER_SCRIPT_ROLL_LOG": 1, "CONKER_TEST_ASPECT": "16:9"},
+      "switches": {"WIDESCREEN": 1},
+      "frames": 120,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_vertex"}},
+      "expect": [
+        {"log": "script random scene 54 offset 0xDDC divisor 255 step 1 roll"},
+        {"log": "script random scene 54 offset 0xDDC divisor 255 step 0 skip"},
+        {"no_log": "script random scene 54 offset 0xDDC divisor 255 step 0 roll"},
+        {"no_log": "script random scene 54 offset 0xDDC divisor 255 step 1 skip"}
+      ]
+    },
+    {
+      "name": "blink",
+      "description": "Scene 41 restores during a blink. Both eyes stay closed for two retraces, then half open for two.",
+      "start": {"report": "scene41-20261022-101041"},
+      "frames": 10,
+      "expect": [
+        {"at": 2, "value": "u16:0x800CC33C", "eq": 514},
+        {"at": 3, "value": "u16:0x800CC33C", "eq": 514},
+        {"at": 4, "value": "u16:0x800CC33C", "eq": 257},
+        {"at": 5, "value": "u16:0x800CC33C", "eq": 257},
+        {"at": 6, "value": "u16:0x800CC33C", "eq": 0}
+      ]
+    },
+    {
+      "name": "tail",
+      "description": "Scene 11 starts with a delay of 0–29 ticks. Sample after the longest delay and before the fastest first wag can finish. The phase holds on the intervening frame.",
+      "start": {"report": "scene11-20261023-220206"},
+      "frames": 38,
+      "expect": [
+        {"at": 32, "value": "s16:[[0x800CC5EC]+0x11C]+0x4C", "eq": 0},
+        {"at": 32, "value": "f32:[[0x800CC5EC]+0x11C]+0x40", "ne": 0},
+        {"delta": "f32:[[0x800CC5EC]+0x11C]+0x40", "from": 32, "to": 33, "min": 0, "max": 0}
+      ]
+    },
+    {
+      "name": "ambient",
+      "description": "Scene 35 uses the same timer as Hungover for sounds 108–110. Measure the countdown independently of the random delay.",
+      "start": {"report": "scene35-20261027-223025"},
+      "frames": 10,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_ambient"}},
+      "expect": [
+        {"delta": "u8:0x800D98F0", "from": 1, "to": 2, "min": 0, "max": 0},
+        {"delta": "u8:0x800D98F0", "from": 2, "to": 3, "min": -2, "max": -2}
+      ]
+    },
+    {
+      "name": "camera-cut",
+      "description": "The cut at frame six holds the reset pose for four 30 Hz steps.",
+      "start": {"report": "scene35-20261027-223025"},
+      "frames": 18,
+      "expect": [
+        {"at": 9, "value": "u8:0x800DBFF4", "eq": 3},
+        {"at": 12, "value": "u8:0x800DBFF4", "eq": 1},
+        {"at": 14, "value": "u8:0x800DBFF4", "eq": 0}
+      ]
+    },
+    {
+      "name": "new-actor",
+      "description": "Conker's new-actor flag lasts two retraces before the first normal pose.",
+      "start": {"report": "scene24-20261031-171137"},
+      "frames": 8,
+      "expect": [
+        {"at": 1, "value": "u8:0x800CC5CD", "ne": 0},
+        {"at": 2, "value": "u8:0x800CC5CD", "ne": 0},
+        {"at": 3, "value": "u8:0x800CC5CD", "eq": 0}
+      ]
+    },
+    {
+      "name": "actor-countdown",
+      "description": "Both actor counters in scene 60 lose ten counts over twenty retraces.",
+      "start": {"report": "scene60-20261024-173038"},
+      "frames": 150,
+      "expect": [
+        {"delta": "u8:0x800CFF96", "from": 120, "to": 140, "min": -10, "max": -10},
+        {"delta": "u8:0x800CFF97", "from": 120, "to": 140, "min": -10, "max": -10}
+      ]
+    },
+    {
+      "name": "vertex-phase",
+      "description": "Both vertex effects in scene 35 advance by 77 once per 30 Hz step. Their code lives in the shared geometry region.",
+      "start": {"report": "scene35-20261027-223025"},
+      "frames": 18,
+      "expect": [
+        {"delta": "u16:[0x800DD410]+0x14", "from": 12, "to": 13, "min": 0, "max": 0},
+        {"delta": "u16:[0x800DD410]+0x14", "from": 12, "to": 14, "min": 77, "max": 77},
+        {"delta": "u16:[0x800DD414]+0x14", "from": 12, "to": 13, "min": 0, "max": 0},
+        {"delta": "u16:[0x800DD414]+0x14", "from": 12, "to": 14, "min": 77, "max": 77}
+      ]
+    },
+    {
+      "name": "ledge-jump",
+      "description": "Run and jump across the first gap. The second press is two 30 Hz steps into a fall. It should still start a jump.",
+      "start": {"report": "scene11-20261023-220206"},
+      "frames": 195,
+      "input": [
+        {"at": 60, "hold": 240, "stick": [0, 80]},
+        {"at": 90, "hold": 30, "buttons": "A"},
+        {"at": 176, "hold": 32, "buttons": "A"}
+      ],
+      "expect": [
+        {"at": 176, "value": "u8:[0x800CC5EC]+0x55", "eq": 2},
+        {"delta": "conker.y", "from": 176, "to": 184, "min": 95, "max": 110}
+      ]
+    },
+    {
+      "name": "c-button-release",
+      "description": "After a C direction is released its history should remain nonzero for two retraces, then clear.",
+      "start": {"report": "scene54-20261103-185231"},
+      "frames": 130,
+      "input": [
+        {"at": 60, "hold": 12, "buttons": "CLEFT"},
+        {"at": 100, "hold": 22, "buttons": "CRIGHT"}
+      ],
+      "expect": [
+        {"at": 122, "value": "u8:[0x800CC5EC]+0x52", "ne": 0},
+        {"at": 123, "value": "u8:[0x800CC5EC]+0x52", "ne": 0},
+        {"at": 124, "value": "u8:[0x800CC5EC]+0x52", "eq": 0}
+      ]
+    },
+    {
+      "name": "particle-gravity",
+      "description": "The particle at the head of D_800D245C loses five units of vertical speed per two ticks of lifetime.",
+      "start": {"report": "scene38-20261027-213708"},
+      "frames": 30,
+      "expect": [
+        {"delta": "f32:[0x800D245C]+0x94", "from": 20, "to": 22, "min": -5, "max": -5},
+        {"delta": "u8:[0x800D245C]+0xB4", "from": 20, "to": 22, "min": -2, "max": -2}
+      ]
+    },
+    {
+      "name": "bee-steering",
+      "description": "The first bee in Windy keeps its heading and horizontal velocity for the second half of each step.",
+      "start": {"report": "scene6-20261023-133408"},
+      "frames": 10,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_velocity"}},
+      "expect": [
+        {"delta": "s16:[0x800DCF3C]+0x2A", "from": 1, "to": 2, "min": 0, "max": 0},
+        {"delta": "s16:[0x800DCF3C]+0x2A", "from": 3, "to": 4, "min": 0, "max": 0},
+        {"delta": "s16:[0x800DCF3C]+0x26", "from": 1, "to": 2, "min": 0, "max": 0},
+        {"delta": "s16:[0x800DCF3C]+0x28", "from": 1, "to": 2, "min": 0, "max": 0}
+      ]
+    },
+    {
+      "name": "mounted-gun-pitch",
+      "start": {"report": "scene38-20261027-213708"},
+      "frames": 250,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_sight"}},
+      "input": [{"at": 160, "hold": 50, "stick": [0, 24]}],
+      "expect": [
+        {"at": 158, "value": "player.sight", "eq": 2},
+        {"delta": "camera.pitch", "from": 158, "to": 240, "min": 9.9, "max": 10.1}
+      ]
+    },
+    {
+      "name": "mounted-gun-zoom",
+      "start": {"report": "scene38-20261027-213708"},
+      "frames": 190,
+      "input": [{"at": 160, "hold": 46, "buttons": "CUP"}],
+      "expect": [
+        {"delta": "f32:[0x800CC5E8]+0x1A4", "from": 158, "to": 176, "min": -9.8, "max": -9.6}
+      ]
+    },
+    {
+      "name": "tank-damping",
+      "description": "With the stick released, the tank retains 90 percent of its previous offset per 30 Hz step.",
+      "start": {"report": "scene14-20261027-215438"},
+      "frames": 10,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_damping"}},
+      "expect": [
+        {"at": 2, "value": "f32:[0x800CC918]+0x1B8", "min": 4.49, "max": 4.51},
+        {"at": 4, "value": "f32:[0x800CC918]+0x1B8", "min": 4.04, "max": 4.06}
+      ]
+    },
+    {
+      "name": "tank-sight-yaw",
+      "start": {"report": "scene14-20261027-215438"},
+      "frames": 570,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_sight"}},
+      "input": [
+        {"at": 400, "hold": 180, "buttons": "R"},
+        {"at": 480, "hold": 46, "right": [75, 0]}
+      ],
+      "expect": [
+        {"at": 478, "value": "player.sight", "eq": 2},
+        {"delta": "camera.yaw", "from": 478, "to": 554, "min": -11.8, "max": -11.6}
+      ]
+    },
+    {
+      "name": "shotgun-mouse",
+      "description": "150 pixels in 5/6 s, equivalent to 25 frames at six pixels per frame at 30 FPS.",
+      "start": {"report": "scene60-20261025-081607"},
+      "frames": 410,
+      "without_fix": {"env": {"CONKER_TEST_OFF": "60fps_mouse"}},
+      "input": [
+        {"at": 120, "hold": 8, "buttons": "B"},
+        {"at": 240, "hold": 180, "buttons": "R"},
+        {"at": 320, "hold": 50, "mouse": [0, -3]}
+      ],
+      "expect": [
+        {"at": 318, "value": "player.aim", "eq": 2},
+        {"at": 400, "value": "camera.pitch", "min": 10, "max": 12}
+      ]
+    }
+  ]
+}

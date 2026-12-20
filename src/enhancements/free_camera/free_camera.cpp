@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "enhancements/frame_rate/frame_rate.hpp"
 #include "net/net_play.hpp"
 #include "platform/input.hpp"
 #include "recomp.h"
@@ -37,13 +38,13 @@ constexpr uint32_t kViewMatrices = 0x800DC2A0; // D_800DC2A0: a set's view matri
 constexpr uint32_t kLookAtLights = 0x800D9B90; // D_800D9B90: a set's look-at lights, 0x20 bytes
 
 constexpr float kPi = 3.14159265f;
-constexpr float kSpeed = 12.0f;            // world units a game frame (Conker runs about 10)
+constexpr float kSpeed = 12.0f;            // world units per 30 Hz step (Conker runs about 10)
 constexpr float kFastSpeed = 48.0f;
 constexpr float kMouseTurn = 0.004f;       // radians a pixel
-constexpr float kKeyTurn = 0.05f;          // radians a game frame
+constexpr float kKeyTurn = 0.05f;          // radians per 30 Hz step
 constexpr float kLookDistance = 300.0f;    // how far ahead the look-at is put
 constexpr float kMaxPitch = 1.5f;
-constexpr float kPadTurn = 0.06f;          // radians a game frame with the right stick all the way over
+constexpr float kPadTurn = 0.06f;          // radians per 30 Hz step with the right stick all the way over
 constexpr float kPadDeadzone = 0.15f;
 
 std::atomic<bool> g_active{false};
@@ -91,7 +92,7 @@ void take_game_view(uint8_t* rdram, uint32_t camera) {
     g_pitch = std::atan2(d[1], std::sqrt(d[0] * d[0] + d[2] * d[2]));
 }
 
-void fly() {
+void fly(float step) {
     // A scripted shot (CONKER_FREE_CAMERA_FRAME) stays exactly where it was put: every game reads the
     // pads even in the background, so a pad played in another window would move it.
     static const bool scripted = std::getenv("CONKER_FREE_CAMERA_FRAME") != nullptr;
@@ -118,12 +119,13 @@ void fly() {
     }
     const auto dead = [](float v) { return std::fabs(v) < kPadDeadzone ? 0.0f : v; };
     stick_x = dead(stick_x), stick_y = dead(stick_y), look_x = dead(look_x), look_y = dead(look_y);
-    float turn = -dx * kMouseTurn - look_x * kPadTurn;
-    float tilt = -dy * kMouseTurn + look_y * kPadTurn;
-    if (keys & kLookLeft) turn += kKeyTurn;
-    if (keys & kLookRight) turn -= kKeyTurn;
-    if (keys & kLookUp) tilt += kKeyTurn;
-    if (keys & kLookDown) tilt -= kKeyTurn;
+    // Held inputs are rates. Mouse deltas already measure the travel since the previous frame.
+    float turn = -dx * kMouseTurn - look_x * kPadTurn * step;
+    float tilt = -dy * kMouseTurn + look_y * kPadTurn * step;
+    if (keys & kLookLeft) turn += kKeyTurn * step;
+    if (keys & kLookRight) turn -= kKeyTurn * step;
+    if (keys & kLookUp) tilt += kKeyTurn * step;
+    if (keys & kLookDown) tilt -= kKeyTurn * step;
     g_yaw = std::remainder(g_yaw + turn, 2.0f * kPi);
     g_pitch = std::clamp(g_pitch + tilt, -kMaxPitch, kMaxPitch);
 
@@ -141,7 +143,7 @@ void fly() {
     if (keys & kDown) move[1] -= 1.0f;
     const float length = std::sqrt(move[0] * move[0] + move[1] * move[1] + move[2] * move[2]);
     const bool fast = (keys & kFast) || (buttons & conker::input::kZ);
-    const float speed = fast ? kFastSpeed : kSpeed;
+    const float speed = (fast ? kFastSpeed : kSpeed) * step;
     if (length > 0.0f) {
         for (int i = 0; i < 3; i++) g_eye[i] += move[i] / length * speed;
     } else if (pad) {
@@ -238,7 +240,7 @@ extern "C" void conker_free_camera(uint8_t* rdram, recomp_context* ctx) {
     }
     if (const uint32_t frame = static_cast<uint32_t>(MEM_W(0, kseg0(kCameraFrames))); frame != g_flown_frame) {
         g_flown_frame = frame;
-        fly();
+        fly(conker::frame_rate::half_frame(rdram) ? 0.5f : 1.0f);
     }
     write_view(rdram, camera);
     g_camera = camera;

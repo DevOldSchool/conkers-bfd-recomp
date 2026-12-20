@@ -417,8 +417,8 @@ controls.match_turn = 6        # degrees a 1/30 s step, the right stick pushed f
 controls.turret_step = 3       # a tank turret's degrees a 1/30 s step
 controls.stick_step = 41       # how far (of 82) the left stick goes before it steps zoom or a C button
 controls.mouse_degrees = 0.15  # camera degrees per mouse pixel
-controls.mouse_aim = 0.05      # aim per mouse pixel (20 pixels in a frame is the stick pushed fully)
-controls.sight_zoom_frames = 6 # frames a wheel step holds zoom in the sight
+controls.mouse_aim = 0.05      # aim per mouse pixel (20 pixels in 1/30 second is the stick pushed fully)
+controls.sight_zoom_frames = 6 # 30 Hz steps a wheel step holds zoom in the sight
 )";
 
 struct Values {
