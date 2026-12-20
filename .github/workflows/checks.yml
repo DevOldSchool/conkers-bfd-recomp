@@ -53,6 +53,11 @@ jobs:
       - name: Check documentation links
         run: python3 tools/check_links.py
 
+      - name: Check projected shadow receivers
+        run: |
+          c++ -std=c++20 -Isrc tests/shadow_receivers.cpp -o "$RUNNER_TEMP/check-shadows"
+          "$RUNNER_TEMP/check-shadows"
+
       - name: Check texture pack discovery and priority
         run: |
           c++ -std=c++20 -Isrc tests/texture_pack_paths.cpp -o "$RUNNER_TEMP/check-packs"
