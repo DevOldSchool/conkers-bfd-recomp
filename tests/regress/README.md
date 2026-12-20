@@ -49,6 +49,8 @@ for this, at the one place that makes the fix:
 | `resume_checkpoint` | the saved checkpoint (scene, entrance) put back on resume |
 | `resume_actor_link` | the actor link (+0x65) mapped to the restored slots |
 | `mouse_camera` | the mouse turning the third-person camera |
+| `shadow_fences` | all fence shadow fixes, restoring the game's projection across the entire panel |
+| `fence_projection` | Conker's same-side projection, leaving open panels entirely unshadowed |
 
 A switch the debug menu has can be turned off by name instead (`"without_fix": {"switches":
 {"CONSISTENT CONTROLS": 0}}`).
@@ -97,7 +99,18 @@ presses from boot (the MULTI door and mode menu, as `multi-controls.json` does),
 frames count from `at`. Under the fixed step the menus take the same frames every run.
 `"eeprom": "<report>"` boots with that report's save instead of a fresh one.
 
-Not covered yet: fixes in the RT64 renderer and its patches (they need the GPU build and
-screenshots), and drawing fixes that the null build only shows as display lists (level
+For projected shadows, `tests/shadow_receivers.cpp` checks the receiver selection, camera side,
+texture masks and clipping without a ROM. On RT64, replay the same single-player report and
+input with each switch above and with both fixes enabled. Try the wooden fence by the water in
+Hungover, the gate by the scarecrow field, the grille inside the barn and the graveyard ironwork.
+Keep Conker still and move the camera across the panel. From the far side the result should match
+`CONKER_TEST_OFF=fence_projection`. On Conker's side, when the light casts his shadow toward
+the panel, only the visible rails, bars and posts should darken. Check the gaps over several
+poses. Turn the gate in both directions and check again from both sides. The shadow should
+follow the bars after the gate draws, leaving Conker and the grass at the joint untouched.
+Ground, solid walls, slopes and horizontal grates should match the original game.
+
+Headless runs cannot check fixes in the RT64 renderer and its patches (they need the GPU build
+and screenshots), or drawing fixes that the null build only shows as display lists (level
 visibility, seams, the Heist alcove, the weapon rack, shadows). `tools/save_check.py` still checks
 the save/load restore over the whole report corpus, and `tools/net-test` the online play.
