@@ -23,7 +23,7 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 17 checks |
+| `quick` | Default sample of 18 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -39,11 +39,12 @@ controller, debug reports or second machine are needed.
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
 | `marvin --route long --cutscenes keep --watch` | Walk to the gate and feed Marvin three times |
-| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles and Marvin, New Game through Scaredy Birdy and a separate ending through credits |
+| `mad-pitchfork --route long --watch` | Lure Frankie into the hay, then make the high jump |
+| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin and Mad Pitchfork, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 100 checks, including both modes of each shortcut |
+| `all` | All 104 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -106,6 +107,13 @@ hand over the same piece. The final script and event 45 must complete.
 Use `marvin-quick marvin-long` to run all four combinations. Changing the
 cutscene timing of a raw recording can change where the boxes and cheese
 are when its fixed inputs play.
+
+`mad-pitchfork` starts at Barn Boys → Mad Pitchfork. Quick places Conker
+near the platform once. Long runs and jumps there. Both steer toward the
+nearest remaining hay enemy and jump on Frankie's thrust animation.
+The check requires eight enemies cleared, victory (event 60), the high
+jump follow-up (event 49) and the landing. Use
+`mad-pitchfork-quick mad-pitchfork-long --jobs 4` for both cutscene modes.
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
@@ -243,7 +251,7 @@ at `live_start`, while verification still covers the complete take.
 
 ### Cutscene timing
 
-Use `--cutscenes` with `hungover`, `mrs-bee`, `--record`, `--replay` or any one teleport shortcut.
+Use `--cutscenes` with a named story route, `--record`, `--replay` or any one teleport shortcut.
 Rebuild the standalone RT64 and headless binaries after updating the runner.
 
 | Mode | Recording | Replay |

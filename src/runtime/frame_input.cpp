@@ -1032,6 +1032,64 @@ bool test_marvin(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
     return true;
 }
 
+// Lure Frankie into the moving hay and jump as he lunges.
+bool test_pitchfork(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_PITCHFORK_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input != start) return false;
+    static unsigned steps = 0, last = 0, previous = 8, jumps = 0;
+    conker::resume::Position player;
+    if (!test_story_playing(rdram) || !conker::resume::current_position(rdram, &player) ||
+        player.scene != 1 || !player.has_view || steps > 3500) {
+        std::fprintf(stderr, "[conker] test pitchfork failed at frame %u, %u hay left\n", frame, previous);
+        std::_Exit(1);
+    }
+    auto actor = [](unsigned slot) { return 0x800CC2D0u + slot * 0x32C; };
+    auto coord = [rdram](uint32_t addr) {
+        uint32_t bits = MEM_W(0, kseg0(addr));
+        float v;
+        std::memcpy(&v, &bits, sizeof(v));
+        return v;
+    };
+    float x = 0, z = -1000, best = 10000;
+    unsigned left = 0;
+    for (unsigned j = 3; j <= 10; ++j) {
+        if (MEM_BU(4, kseg0(actor(j))) != 13) continue;
+        ++left;
+        float hx = coord(actor(j) + 20), hz = coord(actor(j) + 28);
+        float distance = std::hypot(hx - player.x, hz - player.z);
+        if (distance < best) { best = distance; x = hx; z = hz; }
+    }
+    if ((!steps && left != 8) || (left && MEM_BU(4, kseg0(actor(11))) != 12)) {
+        std::fprintf(stderr, "[conker] missing pitchfork actors at frame %u\n", frame);
+        std::_Exit(1);
+    }
+    if (left != previous) {
+        std::printf("[conker] test pitchfork %u hay at frame %u\n", left, frame);
+        previous = left;
+    }
+    if (!left && MEM_BU(4, kseg0(actor(11))) != 12) {
+        std::printf("[conker] test pitchfork cleared at frame %u after %u inputs and %u jumps\n", frame, steps, jumps);
+        return false;
+    }
+    ++steps;
+    const float dx = x - player.x, dz = z - player.z, d = std::hypot(dx, dz);
+    const float angle = player.camera_yaw * (3.14159265f / 180.0f);
+    if (d > 35 && std::isfinite(d) && std::isfinite(angle)) {
+        pad.stick_x = std::lround(80 * (-dx * std::cos(angle) + dz * std::sin(angle)) / d);
+        pad.stick_y = std::lround(80 * (dx * std::sin(angle) + dz * std::cos(angle)) / d);
+    }
+    // Animation 1 is the thrust. Hold A through the jump, then release
+    // it between attacks so the next thrust gets a fresh button edge.
+    const int anim = MEM_HU(0x84, kseg0(actor(11)));
+    if (anim == 1 && (!last || steps - last > 48)) {
+        last = steps;
+        ++jumps;
+    }
+    if (last && steps - last < 18) pad.buttons |= conker::input::kA;
+    return true;
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1329,7 +1387,8 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
             record = replayed[input - 1];
             if (adjust) {
                 if (test_key(rdram, input, frame, record.ports[0]) ||
-                    test_marvin(rdram, input, frame, record.ports[0])) --gameplay;
+                    test_marvin(rdram, input, frame, record.ports[0]) ||
+                    test_pitchfork(rdram, input, frame, record.ports[0])) --gameplay;
                 else {
                     test_walk(rdram, input, record.ports[0]);
                     test_beetles(rdram, input, record.ports[0]);

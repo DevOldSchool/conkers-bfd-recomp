@@ -248,6 +248,9 @@ recompiled functions that called it.
   `CONKER_TEST_MARVIN_AT` starts three cheese trips 240 gameplay inputs
   apart. Each holds the cursor for pursuit and return, logging the extra
   input counts separately. The test fails on a dropped piece or timeout.
+  `CONKER_TEST_PITCHFORK_AT` holds the cursor during the barn fight
+  for at most 3,500 additional inputs. The log reports the remaining hay
+  count, jumps and duration. The follow-up uses the regular replay cursor.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

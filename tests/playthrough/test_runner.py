@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 17)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 100)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 18)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 104)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,35 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_pitchfork_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                case, = runner.choose(self.entries, [f"mad-pitchfork-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), int(route == "quick"))
+                self.assertEqual(play.call_args.args[3] - play.call_args.kwargs["pitchfork_at"], 310)
+
+    def test_pitchfork_requires_all_hay_and_jumps(self):
+        hits = [f"[conker] test pitchfork {7-i} hay at frame {100+i}" for i in range(8)]
+        end = "[conker] test pitchfork cleared at frame 120 after 80 inputs and 9 jumps"
+        self.assertEqual(runner.pitchfork_inputs("\n".join(hits + [end])), 80)
+        double_hit = hits[:5] + hits[6:]
+        self.assertEqual(runner.pitchfork_inputs("\n".join(double_hit + [end])), 80)
+        for bad in (hits, hits[:-1] + [end], hits[::-1] + [end], hits + [end, end],
+                    hits + [end.replace("9 jumps", "0 jumps")], hits + [end.replace("120", "107")]):
+            with self.assertRaises(ValueError):
+                runner.pitchfork_inputs("\n".join(bad))
+
+    def test_pitchfork_full_sequences(self):
+        cut = runner.Cutscene
+        full = [cut(1, 2, 1, 2, False), cut(2, 3, 1, 3, False), cut(5, 6, 1, 4, False), cut(6, 7, 1, 5, False)]
+        self.assertEqual(runner.story_sequences(full, "keep"), [cut(1, 3, 1, 2, False), cut(5, 7, 1, 4, False)])
+        with self.assertRaises(ValueError):
+            runner.story_sequences(full[:-1], "keep")
 
     def test_marvin_routes(self):
         for route in ("quick", "long"):
