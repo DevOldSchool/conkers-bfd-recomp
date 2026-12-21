@@ -81,7 +81,7 @@ def environment(folder):
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
            cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None,
-           barry_at=None, buff_at=None):
+           barry_at=None, buff_at=None, haybot_at=None, wires_at=None):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
@@ -89,6 +89,10 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
     if getattr(args, "watch", False):
         env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
                    CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if haybot_at:
+        env["CONKER_TEST_HAYBOT_AT"] = str(haybot_at)
+    if wires_at:
+        env["CONKER_TEST_WIRES_AT"] = ",".join(map(str, wires_at))
     if buff_at:
         env["CONKER_TEST_BUFF_AT"] = str(buff_at)
     if barry_at:
@@ -559,7 +563,8 @@ def story_sequences(cuts, mode=None):
     # the same input frame as the previous script ends, with no gameplay.
     followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,),
                  (12, 4): (7, 5), (12, 1): (2, 8, 6), (1, 2): (3,), (1, 4): (5,),
-                 (12, 11): (12,), (12, 16): (17,), (1, 15): (16,), (1, 10): (11,), (16, 1): (2,)}
+                 (12, 11): (12,), (12, 16): (17,), (1, 15): (16,), (1, 10): (11,), (16, 1): (2,),
+                 (16, 10): (13, 14)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -679,7 +684,7 @@ def input_length(path):
 
 
 def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None,
-                walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None, buff_at=None):
+                walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None, buff_at=None, haybot_at=None, wires_at=None):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
@@ -688,7 +693,8 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     timeout = 900 if getattr(args, "watch", False) else (300 if timed else 90)
     with running(args, folder, pad, end, dumps, cutscenes=mode,
                  teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at, marvin_at=marvin_at,
-                 pitchfork_at=pitchfork_at, barry_at=barry_at, buff_at=buff_at) as proc:
+                 pitchfork_at=pitchfork_at, barry_at=barry_at, buff_at=buff_at,
+                 haybot_at=haybot_at, wires_at=wires_at) as proc:
         log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
@@ -703,6 +709,8 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
             count -= pitchfork_inputs(log)
         if buff_at:
             count -= buff_inputs(log)
+        if haybot_at:
+            count -= haybot_inputs(log)
         require(count == end, f"expected {end} gameplay inputs, got {count}")
     return log, scenes, rows, cuts
 
@@ -1270,6 +1278,165 @@ def check_sunny_cash(before, following, after):
     require(cash[1] == cash[0] + 100 and cash[2] == cash[1] + 100, f"missing Sunny Days cash stack {cash}")
 
 
+def barn_menu(row):
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78, 98, 118)]
+    inputs.append(press(52, "A", 3))
+    select = 138 + 20 * row
+    inputs.extend(press(t, [0, -80], 3) for t in range(138, select, 20))
+    inputs.append(press(select, "A", 3))
+    return inputs, select
+
+
+def haybot_inputs(log):
+    result = re.findall(r"\[conker\] test Haybot finished after (\d+) inputs", log)
+    require(len(result) == 1 and 0 < int(result[0]) <= 4800, "missing or invalid Haybot fight")
+    return int(result[0])
+
+
+def check_haybot(cuts, mode, events):
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == [(16, i) for i in (1, 3, 8, 3, 9, 3, 7, 10)],
+            "expected three Haybot hits and the flooding arena")
+    # Script 3 is the unskippable button press before each damage sequence.
+    require(all(c.skipped == (mode == "skip" and c.script != 3) for c in sequences) and
+            all(a.end == b.start for a, b in zip(sequences[1::2], sequences[2::2])),
+            "wrong Haybot hit timing")
+    require(len(events) == 1 and events[0][1:] == [16, 67] and
+            sequences[-1].start <= events[0][0] < sequences[-1].end, "missing Haybot victory")
+
+
+def haybot_wars(args, folder, entry, mode, route):
+    inputs, select = barn_menu(entry.row)
+    points = [(340, 16, 0, 29, 0)] if route == "quick" else []
+    end = 470
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [select - 2], points, haybot_at=340 if points else 319)
+    require(check_entry(entry, folder, select, log, scenes) == [29, 16], "left the Haybot arena")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    check_haybot(cuts, mode, trace(log, rows)["completed"])
+    require(math.dist(position(rows[-1]), (39, 60, 250)) < 40, "missed the flooded arena")
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
+def check_wires(log, before, after):
+    targets = {int(slot) for slot in re.findall(r"test wire shot at slot (\d+)", log)}
+    require(targets == set(range(1, 7)), f"missing wire shots, targeted {sorted(targets)}")
+    for slot in targets:
+        model = f"u8:{regress.ACTORS + slot * regress.ACTOR_SIZE + 4:#x}"
+        require(before.read(model) == 148 and after.read(model) == 255, f"wire {slot} not cleared")
+
+
+def frying_tonight(args, folder, entry, mode, route):
+    inputs, select = barn_menu(entry.row)
+    # Swim around the pipe and climb to the lower slingshot pad.
+    walk = [(400, 770, -2540, -390), (771, 855, -2516, 0), (1130, 1210, -2412, -392)]
+    inputs.append(press(856, [0, 80], 274))
+    inputs.extend(press(t, "B", 4) for t in (1230, 2370, 3190, 3690))
+    jumps = [(2436, 5), (2453, 55), (2540, 5), (2562, 7), (2578, 39)]
+    if route == "quick":
+        points = [(2700, 16, 834, 2569, -1441), (4750, 1, 1360, 1190, -4080)]
+    else:
+        points = []
+        walk.extend([(2420, 2628, 250, -1000), (2629, 2765, 665, -1165), (2933, 3112, 835, -1440)])
+        jumps.extend([(2622, 6), (2635, 41), (2715, 11), (2732, 31), (2993, 13), (3016, 26)])
+        inputs.extend([press(2766, [0, 80], 167), press(2990, "Z", 16)])
+
+    # Ride the rising water, climb out, then use the barn flipper to reach the cash.
+    launch = 4640 if points else (4621 if mode == "keep" else 4670)
+    walk.extend([(3690, 4104, -1209, 1185), (4302, 4370, -1550, 1550), (4430, 4560, 1155, -3200),
+                 (launch, 4740 if points else launch + 90, 1330, -4090), (4840, 4960, 824, -3710),
+                 (4970, 5040, 1100, -4040), (5060, 5132, 1200, -4580)])
+    jumps.extend([(3732, 7), (3748, 44), (3796, 4), (3807, 47), (3864, 14), (3881, 43),
+                  (3930, 5), (3940, 44), (3989, 4), (3998, 46), (4048, 4), (4062, 27),
+                  (4312, 7), (4324, 20), (4345, 5), (4460, 6), (4510, 6), (4543, 5),
+                  (launch, 78), (5043, 12), (5066, 55)])
+    inputs.extend(press(t, "A", hold) for t, hold in jumps)
+    inputs.append(press(5038, "Z", 18))
+    end = 5230
+    samples = (600, 3880) if mode == "skip" else (3800, 7228)
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [select - 2, *samples], points, walk=walk, wires_at=(1230, 3190))
+    require(check_entry(entry, folder, select, log, scenes) == [29, 16, 1, 12], "missed farmyard exit")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == [(16, 10), (16, 11), (16, 12), (1, 14)] and
+            all(c.skipped == (mode == "skip") for c in sequences), "wrong Frying Tonight scripts")
+    check_wires(log, *(regress.Dump(folder / f"frame{t}.bin") for t in samples))
+    events = trace(log, rows)["completed"]
+    require([e[1:] for e in events] == [[16, 68], [1, 66]], f"missing escape or flipper cash {events}")
+    require(math.dist(position(rows[-1]), (878, 1112, -3051)) < 40, "wrong farmyard spawn")
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
+def slam_dunk(args, folder, entry, mode, route):
+    inputs, select = barn_menu(entry.row)
+    if route == "quick":
+        points = [(380, 12, 1216, 7554, -2390), (620, 12, 1100, 3345, -534)]
+        walk = [(570, 603, 1390, -1400), (630, 695, 880, -506), (746, 793, 881, -506)]
+        roof, down = 410, 803
+    else:
+        # Pause below each flying enemy until the rope is clear.
+        points = []
+        walk = [(390, 440, 590, -3101), (1130, 1150, 590, -2830), (1151, 1240, 1216, -2498),
+                (2130, 2204, 1831, -1091), (2460, 2495, 1800, -420), (2496, 2540, 1320, -345),
+                (2541, 2615, 880, -506), (2624, 2671, 881, -506)]
+        inputs.extend(press(t, [0, 80], duration) for t, duration in (
+            (441, 379), (865, 265), (1241, 319), (1647, 323), (2205, 197)))
+        inputs.extend([press(2468, "A", 8), press(2486, "A", 58), press(2566, "A", 7)])
+        roof, down = 1970, 2764
+
+    # Jump over the bucket and slam with B. Descend the other rope and
+    # hover past the bridge to the cash in the lower passage.
+    walk.append((roof, roof + 62, 1194, -1400))
+    inputs.extend([press(roof + 39, "A", 15), press(roof + 62, "B", 4), press(down, [0, -80], 249)])
+    walk.extend((down + a, down + b, x, z) for a, b, x, z in (
+        (250, 406, -600, -676), (407, 470, -649, -135), (471, 588, -195, 730),
+        (620, 698, -640, 400), (699, 930, -1750, 369)))
+    inputs.extend(press(down + offset, "A", duration) for offset, duration in (
+        (342, 5), (471, 6), (492, 53), (793, 5)))
+    if points:
+        exit_at = down + 990
+        points.append((exit_at, 12, 704, -480, -5570))
+    else:
+        # Go around the west end of the bridge before turning toward the tunnel.
+        start = down + 940
+        for duration, x, z in ((95, -3340, -390), (93, -3030, -1710), (87, -2100, -2130),
+                               (92, -1350, -2990), (90, -615, -4190), (95, 250, -5210), (55, 704, -5570)):
+            walk.append((start, start + duration - 1, x, z))
+            inputs.extend([press(start + 5, "A", 6), press(start + 17, "A", 55)])
+            start += duration
+        exit_at = start - 10
+
+    # Follow the take past the chapter boundary to the next conversation in Windy.
+    windy = exit_at + (67 if points else 165)
+    walk.extend([(exit_at + 15, windy - 1, 737, -6500), (windy, windy + 143, -1750, -510),
+                 (windy + 144, windy + 193, -2450, -1010), (windy + 194, windy + 373, -3520, -2413)])
+    end = windy + 443
+    samples = [370, down + 950 + (32 if mode == "skip" else 838)]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [select - 2, *samples], points, walk=sorted(walk))
+    require(check_entry(entry, folder, select, log, scenes) == [29, 12, 6], "missing exit to Windy")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    require([(c.scene, c.script) for c in cuts] == [(12, 20), (12, 22), (6, 14)] and
+            all(c.skipped == (mode == "skip") for c in cuts), "wrong Slam Dunk scripts")
+    cash = [regress.Dump(folder / f"frame{t}.bin").read("u32:0x800D2148") for t in samples]
+    check_dunk(trace(log, rows)["completed"], cash, position(rows[-1]))
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
+def check_dunk(events, cash, final):
+    require([e[1:] for e in events] == [[12, 59], [12, 58], [6, 25], [6, 23]],
+            f"missing dunk, reward or Windy progress {events}")
+    require(cash[1] - cash[0] == 100, f"missing Slam Dunk cash {cash}")
+    require(math.dist(final, (-3520, -1944, -2414)) < 100, "stopped short in Windy")
+
+
 def buff_inputs(log):
     result = re.findall(r"\[conker\] test Buff You reached Haybot at frame (\d+) after (\d+) inputs "
                         r"and (\d+) mounted attacks", log)
@@ -1474,6 +1641,12 @@ def cases(entries):
                 barry_co, entry=by_key["barn-boys-barry-co"], mode=mode, route=route)
             yield f"buff-you-{route}-{mode}", "story", partial(
                 buff_you, entry=by_key["barn-boys-buff-you"], mode=mode, route=route)
+            yield f"haybot-wars-{route}-{mode}", "story", partial(
+                haybot_wars, entry=by_key["barn-boys-haybot-wars"], mode=mode, route=route)
+            yield f"frying-tonight-{route}-{mode}", "story", partial(
+                frying_tonight, entry=by_key["barn-boys-frying-tonight"], mode=mode, route=route)
+            yield f"slam-dunk-{route}-{mode}", "story", partial(
+                slam_dunk, entry=by_key["barn-boys-slam-dunk"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -1483,7 +1656,8 @@ def cases(entries):
         yield "online-" + mode, "online", lambda args, folder, m=mode: multi(args, folder, m, True)
 
 
-STORY_ROUTES = ("hungover", "mrs-bee", "dung-beetles", "marvin", "mad-pitchfork", "sunny-days", "barry-co", "buff-you")
+STORY_ROUTES = ("hungover", "mrs-bee", "dung-beetles", "marvin", "mad-pitchfork", "sunny-days", "barry-co",
+                "buff-you", "haybot-wars", "frying-tonight", "slam-dunk")
 
 
 def choose(entries, selectors):
@@ -1602,6 +1776,12 @@ def main():
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
             if name.startswith("dung-beetles-"):
                 goals[name] = "Return the hive, defeat the beetles and enter Barn Boys"
+            if name.startswith("haybot-wars-"):
+                goals[name] = "Defeat Haybot and reach the flooded arena"
+            if name.startswith("frying-tonight-"):
+                goals[name] = "Shoot all six wires, escape the water and return to the farmyard"
+            if name.startswith("slam-dunk-"):
+                goals[name] = "Dunk in the bucket, collect the cash and leave Barn Boys for Windy"
             if name.startswith("buff-you-"):
                 goals[name] = "Ride Frankie, defeat the giant haystack and enter Haybot Wars"
             if name.startswith("barry-co-"):

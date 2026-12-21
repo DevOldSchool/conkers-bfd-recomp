@@ -23,7 +23,7 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 21 checks |
+| `quick` | Default sample of 24 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -43,11 +43,14 @@ controller, debug reports or second machine are needed.
 | `sunny-days --route long --watch` | Gather the five swarms and collect both cash stacks |
 | `barry-co --route long --watch` | Cross the beams, defeat three bats and free Frankie |
 | `buff-you --route long --watch` | Mount Frankie, fight the giant haystack and enter Haybot Wars |
-| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin, Mad Pitchfork, Sunny Days, Barry + Co and Buff You, New Game through Scaredy Birdy and a separate ending through credits |
+| `haybot-wars --route long --watch` | Ride Frankie, strike Haybot three times and reach the flood |
+| `frying-tonight --route long --watch` | Clear six live wires, collect the barn cash and return to the farmyard |
+| `slam-dunk --route long --watch` | Dunk in the bucket, collect the cash and open Poo Cabin in Windy |
+| `story` | Both routes and cutscene settings for all ten story routes, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 116 checks, including both modes of each shortcut |
+| `all` | All 128 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -139,6 +142,30 @@ he returns to Frankie and jumps back on. The test requires mounted attacks,
 the floor collapse, event 67 and the starting position in Haybot Wars.
 Run all four variants with
 `python3 tools/playthrough.py buff-you-quick buff-you-long --jobs 4`.
+
+`haybot-wars` uses one placement at Frankie in quick mode. Both routes
+lure Haybot to the three pipes, circle during missile volleys and jump
+to hit the exposed button. Each damage sequence starts with a short
+unskippable animation. A win requires all three hits and event 67.
+
+`frying-tonight` starts in the flooding arena. Both routes climb to the
+first slingshot pad. Quick shortens the trip to the upper pad and the
+flipper cash. Long climbs and hovers between platforms. The runner checks
+all six wires disappear, the escape and cash events fire and Conker
+returns to the farmyard.
+
+`slam-dunk` continues beyond the bucket. Quick places Conker near the
+roof, the descent rope and the tunnel. Long climbs both ropes, avoids
+the flying enemies and walks around the bridge. Both routes must collect
+$100 in the lower passage, exit to Windy once, open Poo Cabin and reach
+the next conversation. The test ends outside the cabin.
+
+Run all twelve combinations with
+
+```sh
+python3 tools/playthrough.py haybot-wars-quick haybot-wars-long \
+    frying-tonight-quick frying-tonight-long slam-dunk-quick slam-dunk-long --jobs 2
+```
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.

@@ -258,6 +258,12 @@ recompiled functions that called it.
   inputs while Conker mounts Frankie and fights the giant haystack.
   The runner checks the number of mounted attacks and resumes the replay
   after the transition to Haybot Wars.
+  `CONKER_TEST_HAYBOT_AT` holds the cursor for up to 4,800 gameplay
+  inputs during the three mounted attacks. The runner checks each hit
+  sequence and the transition into the flood.
+  `CONKER_TEST_WIRES_AT` takes two comma-separated equip inputs for the
+  lower and upper slingshot pads. The runner checks the shots and compares
+  the six wire actors before and after the climb.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

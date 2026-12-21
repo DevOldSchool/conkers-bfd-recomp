@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 21)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 116)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 24)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 128)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,54 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_barn_final_routes(self):
+        for name, count in (("haybot-wars", 1), ("frying-tonight", 2), ("slam-dunk", 3)):
+            self.assertIn(name, runner.STORY_ROUTES)
+            for route in ("quick", "long"):
+                for mode in ("skip", "keep"):
+                    case, = runner.choose(self.entries, [f"{name}-{route}-{mode}"])
+                    with self.subTest(case=case[0]), patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                        with self.assertRaises(RuntimeError):
+                            case[2](SimpleNamespace(watch=False), Path("test"))
+                        self.assertEqual(play.call_args.args[5], mode)
+                        self.assertEqual(len(play.call_args.args[7]), count if route == "quick" else 0)
+                        walk = play.call_args.kwargs.get("walk", [])
+                        self.assertTrue(all(a[1] < b[0] for a, b in zip(walk, walk[1:])))
+
+    def test_haybot_requires_all_three_hits_and_flood(self):
+        scripts = (1, 3, 8, 3, 9, 3, 7, 10)
+        cuts = [runner.Cutscene(i * 50, (i + 1) * 50, 16, script, script != 3)
+                for i, script in enumerate(scripts, 1)]
+        runner.check_haybot(cuts, "skip", [[410, 16, 67]])
+        with self.assertRaises(ValueError):
+            runner.check_haybot(cuts[:3] + cuts[5:], "skip", [[410, 16, 67]])
+        with self.assertRaises(ValueError):
+            runner.check_haybot(cuts, "skip", [[300, 16, 67]])
+        self.assertEqual(runner.haybot_inputs("[conker] test Haybot finished after 3376 inputs"), 3376)
+        for log in ("", "[conker] test Haybot finished after 4801 inputs"):
+            with self.assertRaises(ValueError):
+                runner.haybot_inputs(log)
+
+    def test_shooting_each_wire_is_insufficient_if_one_remains(self):
+        log = "".join(f"test wire shot at slot {n} at input 500\n" for n in range(1, 7))
+        before = SimpleNamespace(read=lambda key: 148)
+        after = SimpleNamespace(read=lambda key: 255)
+        runner.check_wires(log, before, after)
+        with self.assertRaises(ValueError):
+            runner.check_wires(log.splitlines()[0], before, after)
+        wire = f"u8:{runner.regress.ACTORS + 4 * runner.regress.ACTOR_SIZE + 4:#x}"
+        with self.assertRaises(ValueError):
+            runner.check_wires(log, before, SimpleNamespace(read=lambda key: 148 if key == wire else 255))
+
+    def test_slam_dunk_requires_cash_and_windy_followup(self):
+        events = [[507, 12, 59], [1614, 12, 58], [1893, 6, 25], [2201, 6, 23]]
+        end = (-3592, -1950, -2434)
+        runner.check_dunk(events, [300, 400], end)
+        for args in ((events[:-1], [300, 400], end), (events, [300, 300], end),
+                     (events, [300, 400], (-1203, -1939, -1703))):
+            with self.assertRaises(ValueError):
+                runner.check_dunk(*args)
 
     def test_buff_routes(self):
         for route in ("quick", "long"):

@@ -1191,6 +1191,121 @@ bool test_buff(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
     return true;
 }
 
+// Ride Frankie to each pipe, circle during the missile volleys and jump
+// at the exposed button as Haybot retreats. Only gameplay consumes steps.
+bool test_haybot(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_HAYBOT_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input != start) return false;
+    static unsigned steps = 0, last = 0, phase = 0, jump = 0, hit = 0, retreat = 0;
+    // Each successful strike interrupts gameplay for a pair of scripts.
+    // The runner verifies their identities, order and the victory event.
+    if (last && frame > last + 1) ++phase;
+    last = frame;
+    if (phase == 3) {
+        std::printf("[conker] test Haybot finished after %u inputs\n", steps);
+        return false;
+    }
+    auto actor = [](unsigned slot) { return kseg0(0x800CC2D0u + slot * 0x32C); };
+    if (steps >= 4800 || !test_story_playing(rdram) || MEM_W(0, kseg0(0x800BE9F0)) != 16 ||
+        MEM_BU(4, actor(7)) != 75 || MEM_BU(4, actor(8)) != 12) {
+        std::fprintf(stderr, "[conker] test Haybot failed in phase %u at frame %u\n", phase, frame);
+        std::_Exit(1);
+    }
+    ++steps;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || !player.has_view) return true;
+    auto coord = [&](unsigned slot, int offset) {
+        uint32_t bits = MEM_W(offset, actor(slot));
+        float v;
+        std::memcpy(&v, &bits, sizeof(v));
+        return v;
+    };
+    const bool riding = MEM_BU(0x65, actor(0)) == 9;
+    const int anim = MEM_HU(0x84, actor(7));
+    constexpr float goal[][2] = {{1392, 1698}, {-2240, 340}, {798, -2044}};
+    float x = goal[phase][0], z = goal[phase][1];
+    // On the last pipe, wait for the robot to turn before closing in.
+    retreat = anim == 8 ? retreat + 1 : 0;
+    const bool chase = anim == 15 || (anim == 8 && (phase != 2 || retreat > 86));
+    if (!riding) {
+        x = coord(8, 20);
+        z = coord(8, 28);
+    } else if (chase) {
+        x = coord(7, 20);
+        z = coord(7, 28);
+    } else if (anim == 5 || anim == 17 || anim == 9) {
+        x = player.x - player.z * 0.3f;
+        z = player.z + player.x * 0.3f;
+    }
+    const float dx = x - player.x, dz = z - player.z, d = std::hypot(dx, dz);
+    const float angle = player.camera_yaw * (3.14159265f / 180.0f);
+    if (d > (riding && chase ? 285 : 35) && std::isfinite(d) && std::isfinite(angle)) {
+        pad.stick_x = std::lround(80 * (-dx * std::cos(angle) + dz * std::sin(angle)) / d);
+        pad.stick_y = std::lround(80 * (dx * std::sin(angle) + dz * std::cos(angle)) / d);
+    }
+    if (!riding && d < 150 && (!jump || steps - jump > 38)) jump = steps;
+    if (riding && chase && d < 440 && (!hit || steps - hit > 46)) hit = steps;
+    if ((!riding && jump && steps - jump < 5) || (riding && hit && steps - hit < 10))
+        pad.buttons |= conker::input::kA;
+    if (riding && hit && steps - hit >= 9 && steps - hit < 22 && steps % 4 < 2)
+        pad.buttons |= conker::input::kB;
+    return true;
+}
+
+// Frying Tonight has two slingshot pads. Aim from each pad until its
+// wires spark (animation 2), then move on without firing at empty slots.
+void test_wires(uint8_t* rdram, uint32_t input, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_WIRES_AT");
+    if (!spec) return;
+    static unsigned first = 0, second = 0, shot = 0;
+    if (!first && std::sscanf(spec, "%u,%u", &first, &second) != 2) {
+        std::fprintf(stderr, "[conker] invalid wire input times\n");
+        std::_Exit(1);
+    }
+    if (input < first) return;
+    const bool upper = input >= second;
+    const unsigned elapsed = input - (upper ? second : first);
+    if (elapsed < 50 || elapsed > (upper ? 530 : 1120)) return;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || player.scene != 16 || !player.has_view) return;
+    const uint32_t block = MEM_W(0, kseg0(0x800CC5EC));
+    if (block < 0x80000000 || block >= 0x80800000 - 0x78 || MEM_BU(0x78, kseg0(block)) != 10) return;
+
+    constexpr int slots[] = {3, 1, 6, 2, 4, 5};
+    constexpr float yaw[] = {160, 245, 119, 338, 66, -21};
+    constexpr float pitch[] = {35, -25, 29, 29, 0, 4};
+    static unsigned attempts[6] = {};
+    if (shot && input - shot < 5) pad.buttons |= conker::input::kZ;
+    for (int i = upper ? 4 : 0; i < (upper ? 6 : 4); ++i) {
+        const auto actor = kseg0(0x800CC2D0 + slots[i] * 0x32C);
+        if (MEM_BU(4, actor) != 148 || MEM_HU(0x84, actor) == 2) continue;
+        // Small differences in footing affect elevation on the two long shots.
+        float target = pitch[i];
+        if (i == 2) target += attempts[i] % 3;
+        if (i == 3) target += float((attempts[i] + 1) % 5) * 1.7f - 2;
+        const float dx = std::remainder(player.camera_yaw - yaw[i], 360.f);
+        const float dy = target - player.camera_pitch;
+        if (!std::isfinite(dx) || !std::isfinite(dy)) return;
+        static float prev_yaw = 0, prev_pitch = 0;
+        auto stick = [](float error) {
+            if (std::abs(error) < 0.5f) return 0;
+            return int(std::copysign(std::min(75.f, 12.f + 4 * std::abs(error)), error));
+        };
+        pad.stick_x = stick(dx + 4 * std::remainder(player.camera_yaw - prev_yaw, 360.f));
+        pad.stick_y = -stick(dy - 4 * (player.camera_pitch - prev_pitch));
+        prev_yaw = player.camera_yaw;
+        prev_pitch = player.camera_pitch;
+        if (std::abs(dx) < 1 && std::abs(dy) < 1 && input - shot >= 82) {
+            pad.buttons |= conker::input::kZ;
+            shot = input;
+            ++attempts[i];
+            std::printf("[conker] test wire shot at slot %d at input %u\n", slots[i], input);
+        }
+        return;
+    }
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1490,11 +1605,13 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
                 if (test_key(rdram, input, frame, record.ports[0]) ||
                     test_marvin(rdram, input, frame, record.ports[0]) ||
                     test_pitchfork(rdram, input, frame, record.ports[0]) ||
-                    test_buff(rdram, input, frame, record.ports[0])) --gameplay;
+                    test_buff(rdram, input, frame, record.ports[0]) ||
+                    test_haybot(rdram, input, frame, record.ports[0])) --gameplay;
                 else {
                     test_walk(rdram, input, record.ports[0]);
                     test_beetles(rdram, input, record.ports[0]);
                     test_barry(rdram, input, record.ports[0]);
+                    test_wires(rdram, input, record.ports[0]);
                 }
             }
         } else {
