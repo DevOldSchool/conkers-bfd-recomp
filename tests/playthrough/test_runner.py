@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 14)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 88)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 15)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 92)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -75,6 +75,36 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(play.call_args.args[5], mode)
                 self.assertEqual(len(play.call_args.args[7]), 9 if route == "quick" else 0)
                 self.assertEqual(bool(play.call_args.kwargs["walk"]), route == "long")
+
+    def test_bee_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                name = f"mrs-bee-{route}-{mode}"
+                [(selected, group, test)] = runner.choose(self.entries, [name])
+                self.assertEqual((selected, group), (name, "story"))
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        test(SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), int(route == "quick"))
+                self.assertTrue(play.call_args.kwargs["walk"])
+
+    def test_bee_reward_requires_hive_and_cash(self):
+        hive = runner.regress.ACTORS + 8 * runner.regress.ACTOR_SIZE
+        model = f"u8:{hive + 4:#x}"
+        pos = f"f32:{hive + 20:#x}"
+        cash = "u32:0x800D2148"
+        states = [{cash: 50}, {model: 19, pos: 90}, {model: 19, pos: 110}, {cash: 150}]
+
+        def sample(path):
+            fields = states[int(path.stem[5:])]
+            return SimpleNamespace(read=lambda key: fields.get(key, 0))
+
+        with patch.object(runner.regress, "Dump", side_effect=sample):
+            runner.check_hive(Path("test"), range(4))
+            for frame, field, value in [(1, model, 0), (2, pos, 500), (3, cash, 50)]:
+                with patch.dict(states[frame], {field: value}), self.assertRaises(ValueError):
+                    runner.check_hive(Path("test"), range(4))
 
     def test_watch_uses_normal_speed_from_boot(self):
         args = SimpleNamespace(watch=True, binary="game", rom="rom")
@@ -230,6 +260,14 @@ class CutsceneTests(unittest.TestCase):
                                       (skipped, short, "skip", skip.replace("191 set", "192 set"))]:
             with self.assertRaises(ValueError):
                 runner.opening_branch(route, cuts, mode, log)
+
+    def test_hive_delivery_sequence(self):
+        cut = runner.Cutscene
+        full = [cut(10, 30, 6, 8, False), cut(30, 40, 6, 3, False), cut(40, 60, 6, 1, False)]
+        self.assertEqual(runner.story_sequences(full, "keep"), [cut(10, 60, 6, 8, False)])
+        for missing in (full[:1], full[:2], full[::2]):
+            with self.assertRaises(ValueError):
+                runner.story_sequences(missing, "keep")
 
     def test_gargoyle_cutscene_sequences(self):
         cut = runner.Cutscene

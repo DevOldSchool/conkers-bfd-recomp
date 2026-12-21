@@ -4,7 +4,7 @@ import argparse
 import concurrent.futures
 import csv
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 import itertools
 import json
@@ -90,7 +90,8 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
     if key_at:
         env["CONKER_TEST_KEY_AT"] = str(key_at)
     if walk:
-        require(not teleports, "walking routes cannot teleport")
+        require(not any(lo <= t <= hi for lo, hi, *_ in walk for t, *_ in teleports),
+                "cannot teleport during a steering interval")
         path = folder / "walk.log"
         path.write_text("".join(" ".join(map(str, row)) + "\n" for row in walk))
         env["CONKER_TEST_WALK"] = str(path)
@@ -541,10 +542,10 @@ def opening_branch(route, cuts, mode=None, log=""):
 
 
 def story_sequences(cuts, mode=None):
-    # The pan hit and The Table Problem each start a sequence. L can end
+    # The pan hit, The Table Problem and hive delivery start sequences. L can end
     # the whole sequence early. Otherwise every follow-up must start on
     # the same input frame as the previous script ends, with no gameplay.
-    followups = {(41, 11): (9,), (24, 22): (8, 9, 10)}
+    followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -590,6 +591,13 @@ def check_retimed(expected, original, actual, cuts, rows, mode=None, log=""):
 
 def record(args, image):
     # A new directory only. The game's working directory and all save data die on exit.
+    source = args.continue_from
+    if source:
+        previous = json.loads((source / "expected.json").read_text())
+        prefix = (source / "pad.log").resolve()
+        length = input_length(prefix)
+        require(1 < previous["end"] <= length <= previous["end"] + 1, "invalid continuation length")
+        args.unlocked = previous["unlocked"]
     target = args.record.resolve()
     target.mkdir(parents=True, mode=0o700)
     with tempfile.TemporaryDirectory() as tmp:
@@ -602,6 +610,9 @@ def record(args, image):
         mode = args.cutscenes or "trace"
         env.update(CONKER_FRAME_INPUT_LOG=str(target / "pad.log"), CONKER_DISPLAY="windowed",
                    CONKER_TEST_CUTSCENES=mode)
+        if source:
+            env.update(CONKER_TEST_CONTINUE="1", CONKER_FRAME_INPUT_REPLAY=str(prefix), CONKER_AUDIO="1")
+            print(f"Replaying {length} frames before live input. The new take includes both parts.", flush=True)
         print("Play the route, then close the game normally. The test profile is disposable.", flush=True)
         with (folder / "run.log").open("w") as log:
             subprocess.run([args.binary, args.rom], env=env, cwd=folder, stdout=log,
@@ -621,6 +632,10 @@ def record(args, image):
         except ValueError as exc:
             print(f"Saved original timing without cutscene markers ({exc}).")
         (target / "expected.json").write_text(json.dumps(expected, indent=2) + "\n")
+        if source:
+            require(f"[conker] live input at frame {length + 1}\n" in output and end > length + 1,
+                    "recording closed before live input")
+            check_trace(previous, trace(output, rows[:previous["end"] - 1]))
         print(f"Recorded {end} frames and {len(expected['completed'])} event completions in {target}")
         if args.cutscenes:
             require("cutscenes" in expected, "could not verify the requested cutscene mode. Your take is saved")
@@ -681,8 +696,19 @@ def replay_recording(args, folder):
             return dict(cutscenes="recorded", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=end)
         index_recording(expected, rows, cuts)
     original = [Cutscene(**item) for item in expected["cutscenes"]]
-    pad, count = gameplay_pad(pad, original, end, args.cutscenes)
+    # In Windy, the last frame of the wasp skip fade accepts movement.
+    # The full script releases the player one frame later. Replay that
+    # recorded transition input on release and align the position samples.
+    transitions = [i for i, c in enumerate(original) if args.cutscenes == "keep" and
+                   (c.scene, c.script) == (6, 7) and c.skipped]
+    source = original.copy()
+    for i in transitions:
+        source[i] = replace(source[i], end=source[i].end - 1)
+    pad, count = gameplay_pad(pad, source, end, args.cutscenes)
     log, _, rows, cuts = play_inputs(args, folder, pad, count, expected["unlocked"], args.cutscenes)
+    for i in transitions:
+        require(i < len(cuts) and (cuts[i].scene, cuts[i].script) == (6, 7), "missing wasp introduction")
+        cuts[i] = replace(cuts[i], end=cuts[i].end + 1)
     check_retimed(expected, original, trace(log, rows), cuts, rows, args.cutscenes, log)
     return dict(cutscenes=args.cutscenes, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
                 frames=len(rows) + 1, recorded_frames=end)
@@ -856,6 +882,12 @@ def hungover(args, folder, entry, mode, route="quick", pan_only=False):
     require(actual == events, f"unexpected events {actual}")
     goal = (-207, 733, -5659) if pan_only else (2863, -2472, -4596)
     require(math.dist(position(rows[-1]), goal) < 25, "wrong exit position")
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
+def check_watch(args, log):
     if args.watch:
         require("SDL audio output" in log and "RT64 renders" in log and "test speed x" not in log,
                 "expected RT64 at normal speed with SDL audio")
@@ -864,6 +896,60 @@ def hungover(args, folder, entry, mode, route="quick", pan_only=False):
             print(f"Audio over {len(stats)} five-second intervals: "
                   f"{sum(int(n) for _, n in stats)} underruns, "
                   f"highest interval minimum queue {max(int(q) for q, _ in stats)} ms")
+
+
+def check_hive(folder, samples):
+    before, uphill, downhill, after = [regress.Dump(folder / f"frame{t}.bin") for t in samples]
+    # The hive (model 19) travels just in front of Conker while carried.
+    hive = regress.ACTORS + 8 * regress.ACTOR_SIZE
+    for dump in (uphill, downhill):
+        def xyz(actor):
+            return [dump.read(f"f32:{actor + offset:#x}") for offset in (20, 24, 28)]
+
+        require(dump.read(f"u8:{hive + 4:#x}") == 19 and
+                math.dist(xyz(regress.ACTORS), xyz(hive)) < 180, "lost the hive")
+    require(after.read("u32:0x800D2148") - before.read("u32:0x800D2148") == 100,
+            "missing Mrs Bee cash reward")
+
+
+def mrs_bee(args, folder, entry, mode, route):
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78)] + [press(52, "A", 3), press(98, "A", 3)]
+    points, walk = [], [(225, 363, 650, -2760)]
+    if route == "long":
+        walk.extend([(380, 441, 1238, -2423), (442, 501, 2264, -2517), (502, 561, 3247, -2342),
+                     (562, 621, 4069, -1707), (622, 681, 4562, -824), (682, 741, 4665, 185),
+                     (742, 801, 4444, 890), (802, 861, 3904, 1411), (862, 921, 3085, 1836),
+                     (922, 981, 2104, 1863), (982, 1060, 680, 1480)])
+        inputs.extend(press(t, "A", hold) for t, hold in [(733, 9), (748, 37), (806, 9), (820, 37)])
+        start, end = 1061, 2050
+    else:
+        points.append((400, 6, 2150, -2200, 1863))
+        walk.append((425, 514, 680, 1480))
+        start, end = 515, 1480
+
+    # Teleporting during the pursuit drops the hive. Both routes have to
+    # outrun the wasps, carry it around the bend and deliver it to Mrs Bee.
+    for j, (x, z) in enumerate(((1906, 1857), (2708, 1917), (3475, 1700), (4254, 1510),
+                                (5002, 1227), (5067, 443), (4637, -232), (4502, -1033),
+                                (4039, -1701), (3440, -2280), (2701, -2661), (1903, -2809),
+                                (1090, -2700))):
+        first = start if not j else start + 85 + (j - 1) * 60
+        last = start + 84 + j * 60 + (5 if j == 12 else 0)
+        walk.append((first, last, x, z))
+
+    # Physical frames include the conversation and the wasps' arrival.
+    chase = start + (32 if mode == "skip" else 1249)
+    samples = [340, chase + 120, chase + 430, end + (48 if mode == "skip" else 3584) - 30]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [96, *samples], points, walk=walk)
+    require(check_entry(entry, folder, 98, log, scenes) == [29, 6], "left Windy")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    scripts = [2, 7, 8] if mode == "skip" else [2, 7, 8, 3, 1]
+    require([(c.scene, c.script) for c in cuts] == [(6, s) for s in scripts] and
+            all(c.skipped == (mode == "skip") for c in cuts), "wrong Mrs Bee scripts")
+    require([e[1:] for e in trace(log, rows)["completed"]] == [[6, 10]], "missing hive delivery")
+    check_hive(folder, samples)
+    check_watch(args, log)
     return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
                 frames=len(rows) + 1, teleports=len(points))
 
@@ -927,6 +1013,8 @@ def cases(entries):
         for mode in ("skip", "keep"):
             yield f"hungover-{route}-{mode}", "story", partial(
                 hungover, entry=by_key["hungover-scaredy-birdy"], mode=mode, route=route)
+            yield f"mrs-bee-{route}-{mode}", "story", partial(
+                mrs_bee, entry=by_key["windy-mrs-bee"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -940,7 +1028,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -994,7 +1082,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"hungover, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, mrs-bee, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1004,18 +1092,20 @@ def main():
     movies = parser.add_mutually_exclusive_group()
     movies.add_argument("--record", type=Path, help="play once with an RT64 binary and save a new reference directory")
     movies.add_argument("--replay", type=Path, help="check a trusted reference directory instead of built-in cases")
+    parser.add_argument("--continue-from", type=Path, help="replay a trusted take, then record live input")
     parser.add_argument("--unlocked", action="store_true", help="start --record with CHAPTERS unlocked")
     parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep"),
                         help="record or replay as played (default), request early skips, or watch in full. "
                              "Teleport shortcuts default to skip.")
-    parser.add_argument("--route", choices=("quick", "long"), help="Hungover travel (default quick)")
-    parser.add_argument("--watch", action="store_true", help="play Hungover visibly at 1x with audio")
+    parser.add_argument("--route", choices=("quick", "long"), help="Story travel (default quick)")
+    parser.add_argument("--watch", action="store_true", help="play a route visibly at 1x with audio")
     args = parser.parse_args()
-    continuous = args.selectors == ["hungover"] or (not args.selectors and bool(args.route or args.watch))
+    continuous = args.selectors in (["hungover"], ["mrs-bee"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
-            parser.error("--route and --watch apply to the continuous hungover case")
-        args.selectors = [f"hungover-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
+            parser.error("--route and --watch apply to hungover or mrs-bee")
+        name = args.selectors[0] if args.selectors else "hungover"
+        args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
             args.binary = regress.ROOT / "build/rt64" / regress.DEFAULT_BINARY.name
     if args.cutscenes == "recorded":
@@ -1028,6 +1118,8 @@ def main():
         args.selectors = [args.selectors[0] + "-" + args.cutscenes]
     if (args.record or args.replay) and (args.selectors or args.list):
         parser.error("record and replay run separately from built-in cases")
+    if args.continue_from and (not args.record or args.unlocked or args.cutscenes):
+        parser.error("--continue-from needs --record and inherits the take's profile and timing")
     if args.unlocked and not args.record:
         parser.error("--unlocked needs --record")
     if args.record and args.binary.resolve() == regress.DEFAULT_BINARY.resolve():
@@ -1042,6 +1134,8 @@ def main():
         for name, group, _ in selected:
             if group == "story" and name.startswith("hungover-"):
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
+            if name.startswith("mrs-bee-"):
+                goals[name] = goals["windy-mrs-bee"]
             if group == "teleport":
                 key, _ = SHORTCUTS[name.rsplit("-", 1)[0]]
                 goals[name] = goals[key]

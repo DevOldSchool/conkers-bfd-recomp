@@ -23,10 +23,12 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 14 checks |
+| `quick` | Default sample of 15 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
+| `mrs-bee --route quick` | Meet Mrs Bee, skip the uphill journey and carry the hive back |
+| `mrs-bee --route long --cutscenes keep` | Walk both ways and watch the complete reward sequence |
 | `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
 | `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
 | `teleport-pan-handled` | Answer the tutorials, stun and collect the key, unlock the door and leave |
@@ -35,11 +37,11 @@ controller, debug reports or second machine are needed.
 | `teleport-gargoyle --cutscenes keep` | Same shortcut with all nine scripts playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
-| `story` | Four continuous Hungover runs, New Game through Scaredy Birdy and a separate ending through credits |
+| `story` | Four runs each of Hungover and Mrs Bee, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 88 checks, including both modes of each shortcut |
+| `all` | All 92 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -76,6 +78,31 @@ can require updating the landmarks, input timing or memory samples.
 speed with SDL audio from boot. Accelerating a fixed-step menu can produce
 sound faster than the device plays it. Use `--keep` to inspect the five-second
 audio queue statistics in `run.log`. These cannot verify perceived sync.
+
+## Windy and the map unlock
+
+`mrs-bee` starts at Windy → Mrs Bee. It supports the same `--route`,
+`--cutscenes` and `--watch` options as Hungover. Quick makes one placement
+on the approach to the hive. Teleporting with the hive can leave it behind.
+Both routes check that the hive stays near Conker at two points on the way
+back, event 10 completes, and cash increases by $100.
+
+The next recording is the **dung beetle map unlock** after route 4 (Mrs Bee)
+and before route 5 (Marvin). This is an intermediate objective in Windy.
+Keep the 62 CHAPTERS rows unchanged. To continue a trusted Mrs Bee recording
+in the same game session, use a fresh output directory.
+
+```sh
+python3 tools/playthrough.py --binary build/rt64/ConkersBadFurDayRecompiled \
+    --continue-from build/routes/windy-mrs-bee-01 --record build/routes/windy-dung-beetles-01
+```
+
+Wait for the original take to finish playing, then take control, unlock the
+path and close the game after the result is visible. The new recording
+includes the original inputs and the live continuation. It inherits the
+initial profile and plays the original cutscenes exactly as recorded. The
+runner checks the prefix on close. The map unlock itself needs its own
+verification once recorded.
 
 ## What a pass means
 
@@ -181,7 +208,7 @@ still reaches the recorded point.
 
 ### Cutscene timing
 
-Use `--cutscenes` with `hungover`, `--record`, `--replay` or any one teleport shortcut.
+Use `--cutscenes` with `hungover`, `mrs-bee`, `--record`, `--replay` or any one teleport shortcut.
 Rebuild the standalone RT64 and headless binaries after updating the runner.
 
 | Mode | Recording | Replay |

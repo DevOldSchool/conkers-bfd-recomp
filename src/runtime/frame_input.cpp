@@ -1128,7 +1128,15 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     const bool adjust = mode == Cutscenes::Keep || mode == Cutscenes::Skip;
     const bool waiting = active && adjust;
     uint32_t input = frame;
-    if (!replayed.empty()) {
+    // A continuation records the original inputs and then the live pad in
+    // one timeline. Only exact offline playback can hand over to the player.
+    static const bool continue_live = std::getenv("CONKER_TEST_CONTINUE") != nullptr &&
+                                      std::getenv("CONKER_FRAME_INPUT_LOG") != nullptr;
+    const bool live = continue_live && mode == Cutscenes::Trace && frame > replayed.size();
+    if (live && !replayed.empty() && frame == replayed.size() + 1) {
+        std::printf("[conker] live input at frame %u\n", frame);
+    }
+    if (!replayed.empty() && !live) {
         // Retimed logs contain gameplay inputs only. Keep the same pad connected
         // while the game runs the script and any skip fade on its own clock.
         static uint32_t gameplay = 0;
@@ -1152,6 +1160,14 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
                 record.ports[i].flags = last.ports[i].flags;
             }
         }
+    }
+    // Windy's wasp introduction reads the stick on its last scripted
+    // frame. Carry the first chase direction through the transition so
+    // retiming a held stick does not cost a frame of running speed.
+    if (waiting && input < replayed.size() && MEM_W(0, kseg0(0x800BE9F0)) == 6 &&
+        MEM_BU(0, kseg0(kCutscenePlaying)) == 1 && MEM_BU(0, kseg0(0x800C35E8)) == 7) {
+        record.ports[0].stick_x = replayed[input].ports[0].stick_x;
+        record.ports[0].stick_y = replayed[input].ports[0].stick_y;
     }
     // This also works while recording a live pad. L outside a script is untouched.
     if (waiting && MEM_BU(0, kseg0(kCutscenePlaying)) == 1) {

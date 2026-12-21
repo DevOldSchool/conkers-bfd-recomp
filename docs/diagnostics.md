@@ -235,13 +235,16 @@ recompiled functions that called it.
   counts every game frame. Offline quick routes can supply
   `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
   per line. Each placement must be in the current scene during play.
-  The continuous Hungover long route instead supplies `CONKER_TEST_WALK`
+  Walking sections in Hungover and Mrs Bee use `CONKER_TEST_WALK`
   with inclusive first and last gameplay inputs and target x and z per line.
   This steers the stick toward each target. `CONKER_TEST_KEY_AT` holds the
   replay cursor at a specified input while ordinary stick and B inputs chase
   the key. Subtract the logged pursuit length and cutscene lengths when
   comparing game frames to replay inputs. These controls apply only to
   offline fixed-step replays with cutscene skipping or keeping enabled.
+  For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
+  log in offline `trace` mode switches back to live controls immediately
+  after the replay ends. The combined input log includes both segments.
 * `CONKER_FIXED_STEP=1` makes every frame step the game logic by the same
   amount, 2 retraces (1 with `CONKER_60FPS=1`), instead of the retraces the
   frame took, so what happens depends on the input and not on how fast the
