@@ -896,6 +896,142 @@ void test_beetles(uint8_t* rdram, uint32_t input, Port& pad) {
     }
 }
 
+// Hold the replay cursor during the three cheese runs. A B press alone is
+// not a pickup: follow the same cheese through stun, carry and handoff.
+bool test_marvin(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_MARVIN_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input < start || input >= start + 720) return false;
+    const unsigned trip = (input - start) / 240;
+    const unsigned phase = (input - start) % 240;
+    if (phase > 1) return false;
+    static const bool quick = std::getenv("CONKER_TEST_TELEPORTS") != nullptr;
+    static unsigned steps = 0, waypoint = 0, last = 0, target = 0;
+    static bool stunned = false;
+    conker::resume::Position player;
+    if (!test_story_playing(rdram) || !conker::resume::current_position(rdram, &player) ||
+        player.scene != 12 || !player.has_view || steps > 2400) {
+        std::fprintf(stderr, "[conker] test Marvin failed trip %u phase %u waypoint %u frame %u\n",
+                     trip + 1, phase, waypoint, frame);
+        std::_Exit(1);
+    }
+    auto coord = [rdram](uint32_t addr) {
+        uint32_t bits = MEM_W(0, kseg0(addr));
+        float v;
+        std::memcpy(&v, &bits, sizeof(v));
+        return v;
+    };
+    const float radians = 3.14159265f / 180.0f;
+    const float angle = player.camera_yaw * radians;
+    auto steer = [&](float x, float z, float stop) {
+        float dx = x - player.x, dz = z - player.z;
+        float d = std::hypot(dx, dz);
+        if (!std::isfinite(d) || !std::isfinite(angle)) std::_Exit(1);
+        if (d <= stop) return false;
+        pad.stick_x = std::lround(80 * (-dx * std::cos(angle) + dz * std::sin(angle)) / d);
+        pad.stick_y = std::lround(80 * (dx * std::sin(angle) + dz * std::cos(angle)) / d);
+        return true;
+    };
+    auto done = [&](const char* action) {
+        std::printf("[conker] test Marvin %s trip %u at frame %u after %u inputs\n", action, trip + 1, frame, steps);
+        steps = waypoint = last = 0;
+        stunned = false;
+        return false;
+    };
+    struct Goal { float x, z; };
+    static constexpr Goal out[] = {{160, -2570}, {1640, -2520}, {2300, -2130}, {2680, -1050},
+                                   {2690, -180}, {2410, 1660}, {2630, 1750}, {2850, 2170}};
+    static constexpr Goal back[] = {{2860, 2180}, {2440, 1510}, {2590, 560}, {2690, -430},
+                                    {2190, -1600}, {2050, -2350}, {1150, -2650}, {100, -2600}, {-510, -2430}};
+    if (!steps && !phase) {
+        target = 0;
+        waypoint = quick ? 6 : trip == 0 ? 5 : 0;
+    }
+    const auto* path = phase ? back : out;
+    const unsigned count = phase ? std::size(back) : std::size(out);
+    auto actor = [](unsigned slot) { return 0x800CC2D0u + slot * 0x32C; };
+    auto anim = [&](unsigned slot) { return MEM_HU(0x84, kseg0(actor(slot))); };
+    if (phase && (!target || MEM_BU(4, kseg0(actor(target))) != 32)) {
+        std::fprintf(stderr, "[conker] missing carried cheese at frame %u\n", frame);
+        std::_Exit(1);
+    }
+    if (phase && anim(target) == 5) return done("delivered");
+    if (phase && anim(target) != 7) {
+        std::fprintf(stderr, "[conker] dropped cheese on trip %u at %.0f %.0f frame %u\n", trip + 1, player.x, player.z, frame);
+        std::_Exit(1);
+    }
+    // At takeoff, commit to passing under an approaching box only if
+    // already close. Back away from stationary hops and let receding
+    // boxes land before following. Re-evaluate after each landing.
+    enum class Jump { Ground, Pass, Retreat, Wait };
+    struct Box { float y, z; Jump action; };
+    static Box boxes[2]{};
+    if (phase) {
+        for (unsigned i = 0; i < 2; ++i) {
+            Box& box = boxes[i];
+            float z = coord(actor(13 + i) + 0x1C), y = coord(actor(13 + i) + 0x18);
+            float gap = player.z - z;
+            if (!steps || y < -200) box.action = Jump::Ground;
+            if (steps && y > box.y + 8 && box.action == Jump::Ground) {
+                if (z < box.z - 1) box.action = Jump::Wait;
+                else if (z > box.z + 1 && gap < 410) box.action = Jump::Pass;
+                else box.action = Jump::Retreat;
+            }
+            box.y = y;
+            box.z = z;
+            // On the fastest lap, leave room for the second box to
+            // clear the bend before stepping onto the narrow edge.
+            if (trip == 2 && i == 1 &&
+                ((z > -1260 && z < -800 && gap > 0 && player.z < -320 && box.action != Jump::Wait) || (z < -1850 && gap > 0 && gap < 500))) {
+                ++steps;
+                return true;
+            }
+            if (gap > 0 && gap < 700 && (box.action == Jump::Retreat || box.action == Jump::Wait)) {
+                if (gap < 580 && box.action == Jump::Retreat) steer(player.x, player.z + 400, 0);
+                ++steps;
+                return true;
+            }
+        }
+    }
+    while (waypoint < count) {
+        if (steer(path[waypoint].x, path[waypoint].z, 110)) {
+            ++steps;
+            return true;
+        }
+        ++waypoint;
+    }
+    if (phase) {
+        steer(-480, -1840, 60);
+    } else {
+        if (!target || (!stunned && steps - last > 50)) {
+            float best = 10000;
+            for (unsigned j = 4; j <= 11; ++j) {
+                if (MEM_BU(4, kseg0(actor(j))) != 32) continue;
+                const float d = std::hypot(coord(actor(j) + 0x14) - player.x, coord(actor(j) + 0x1C) - player.z);
+                if (d < best) { best = d; target = j; }
+            }
+        }
+        if (!target) {
+            std::fprintf(stderr, "[conker] no cheese at frame %u\n", frame);
+            std::_Exit(1);
+        }
+        const float x = coord(actor(target) + 0x14), z = coord(actor(target) + 0x1C);
+        const float dx = x - player.x, dz = z - player.z, d = std::hypot(dx, dz);
+        if (last && anim(target) == 4) stunned = true;
+        if (stunned && anim(target) == 7 && d < 150) return done("carried");
+        steer(x, z, 25);
+        const float facing = player.facing * radians;
+        if ((!last || steps - last > 62) && d < 160 &&
+            dx * std::sin(facing) + dz * std::cos(facing) > 0.5f * d) {
+            pad.buttons |= conker::input::kB;
+            last = steps;
+            stunned = false;
+        }
+    }
+    ++steps;
+    return true;
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1192,7 +1328,8 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         if (!waiting && available) {
             record = replayed[input - 1];
             if (adjust) {
-                if (test_key(rdram, input, frame, record.ports[0])) --gameplay;
+                if (test_key(rdram, input, frame, record.ports[0]) ||
+                    test_marvin(rdram, input, frame, record.ports[0])) --gameplay;
                 else {
                     test_walk(rdram, input, record.ports[0]);
                     test_beetles(rdram, input, record.ports[0]);

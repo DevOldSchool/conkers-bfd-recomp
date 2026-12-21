@@ -80,7 +80,7 @@ def environment(folder):
 
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
-           cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None):
+           cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
@@ -88,6 +88,8 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
     if getattr(args, "watch", False):
         env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
                    CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if marvin_at:
+        env["CONKER_TEST_MARVIN_AT"] = str(marvin_at)
     if beetles_at:
         env["CONKER_TEST_BEETLES_AT"] = str(beetles_at)
     if key_at:
@@ -548,7 +550,8 @@ def story_sequences(cuts, mode=None):
     # The pan hit, The Table Problem and hive delivery start sequences. L can end
     # the whole sequence early. Otherwise every follow-up must start on
     # the same input frame as the previous script ends, with no gameplay.
-    followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,)}
+    followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,),
+                 (12, 4): (7, 5), (12, 1): (2, 8, 6)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -667,7 +670,7 @@ def input_length(path):
     return count
 
 
-def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=(), beetles_at=None):
+def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=(), beetles_at=None, marvin_at=None):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
@@ -675,7 +678,7 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     timed = mode in ("skip", "keep")
     timeout = 900 if getattr(args, "watch", False) else (300 if timed else 90)
     with running(args, folder, pad, end, dumps, cutscenes=mode,
-                 teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at) as proc:
+                 teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at, marvin_at=marvin_at) as proc:
         log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
@@ -684,6 +687,8 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
         count = len(rows) + 1 - sum(c.end - c.start for c in cuts)
         if key_at:
             count -= key_inputs(log)
+        if marvin_at:
+            count -= marvin_inputs(log)
         require(count == end, f"expected {end} gameplay inputs, got {count}")
     return log, scenes, rows, cuts
 
@@ -1053,6 +1058,59 @@ def mrs_bee(args, folder, entry, mode, route, beetles=False):
                 frames=len(rows) + 1, teleports=len(points))
 
 
+def marvin_inputs(log):
+    markers = re.findall(r"\[conker\] test Marvin (carried|delivered) trip (\d+) at frame (\d+) after (\d+) inputs", log)
+    require([(int(t), action) for action, t, _, _ in markers] ==
+            [(trip, action) for trip in (1, 2, 3) for action in ("carried", "delivered")],
+            "expected three cheese pickups and deliveries")
+    last = 0
+    for _, _, frame, steps in markers:
+        require(0 < int(steps) <= 2400 and int(frame) - int(steps) > last, "invalid cheese run duration")
+        last = int(frame)
+    return sum(int(m[3]) for m in markers)
+
+
+def marvin(args, folder, entry, mode, route):
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78, 98, 118)] + [press(52, "A", 3), press(138, "A", 3)]
+    if route == "long":
+        start = 1420
+        points = []
+        walk = [(260, 420, 762, -3360), (421, 485, 512, -2570), (486, 560, -366, -2340),
+                (561, 685, -160, -1690), (710, 770, 210, -2510), (771, 870, 1854, -2439),
+                (871, 940, 2520, -1720), (941, 1030, 2770, -450), (1031, 1150, 2380, 960),
+                (1151, 1410, 2420, 1750)]
+        inputs.extend([press(355, "A", 13), press(372, "A", 64)])
+        inputs.extend(press(t, "A", 6) for t in (450, 488, 526, 560, 590, 625))
+    else:
+        start = 600
+        points = [(260, 12, -320, -140, -2310), (435, 12, 2391, -215, 858)]
+        points.extend((start + trip * 240 - 28, 12, 2391, -215, 1020) for trip in (1, 2))
+        walk = [(285, 375, -160, -1690), (460, 550, 2450, 1700)]
+
+    # Each trip holds two inputs for pursuit and return, then allows the handoff to finish.
+    end = start + 3 * 240
+    # At the first pursuit input both the introductory and gate scripts have ended.
+    opened = start + (32 if mode == "skip" else 1558)
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [136, 250, opened], points, walk=walk, marvin_at=start)
+    require(check_entry(entry, folder, 138, log, scenes) == [29, 12], "left Barn Boys")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    closed = regress.Dump(folder / "frame250.bin")
+    gate = regress.Dump(folder / f"frame{opened}.bin")
+    state = "u8:[0x800DBEF4]+0x4D3"  # prop 7, offset 0x73
+    require(closed.read(state) == 4 and gate.read(state) == 7, "cheese gate did not open")
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == [(12, i) for i in (3, 4, 9, 10, 1)] and
+            all(c.skipped == (mode == "skip") for c in sequences), "wrong Marvin scripts")
+    require(math.dist(position(rows[-1]), (-162, -145, -1840)) < 25, "wrong position after feeding Marvin")
+    completed = trace(log, rows)["completed"]
+    require([e[1:] for e in completed] == [[12, 45]] and completed[0][0] >= sequences[-1].end,
+            "missing Feed Marvin completion")
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
 def check_gargoyle_hit(folder, before, after):
     actor = regress.ACTORS + 3 * regress.ACTOR_SIZE
 
@@ -1116,6 +1174,8 @@ def cases(entries):
                 mrs_bee, entry=by_key["windy-mrs-bee"], mode=mode, route=route)
             yield f"dung-beetles-{route}-{mode}", "story", partial(
                 mrs_bee, entry=by_key["windy-mrs-bee"], mode=mode, route=route, beetles=True)
+            yield f"marvin-{route}-{mode}", "story", partial(
+                marvin, entry=by_key["barn-boys-marvin"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -1129,7 +1189,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip", "marvin-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -1183,7 +1243,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"hungover, mrs-bee, dung-beetles, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, mrs-bee, dung-beetles, marvin, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1203,10 +1263,10 @@ def main():
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
-    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"]) or (not args.selectors and bool(args.route or args.watch))
+    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"], ["marvin"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
-            parser.error("--route and --watch apply to hungover, mrs-bee or dung-beetles")
+            parser.error("--route and --watch apply to hungover, mrs-bee, dung-beetles or marvin")
         name = args.selectors[0] if args.selectors else "hungover"
         args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
@@ -1239,6 +1299,8 @@ def main():
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
             if name.startswith("dung-beetles-"):
                 goals[name] = "Return the hive, defeat the beetles and enter Barn Boys"
+            if name.startswith("marvin-"):
+                goals[name] = "Open the gate and feed Marvin three pieces of cheese"
             if name.startswith("mrs-bee-"):
                 goals[name] = goals["windy-mrs-bee"]
             if group == "teleport":

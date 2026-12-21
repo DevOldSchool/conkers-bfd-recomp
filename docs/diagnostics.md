@@ -235,7 +235,7 @@ recompiled functions that called it.
   counts every game frame. Offline quick routes can supply
   `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
   per line. Each placement must be in the current scene during play.
-  Walking sections in Hungover and Mrs Bee use `CONKER_TEST_WALK`
+  Walking sections in Hungover, Windy and Barn Boys use `CONKER_TEST_WALK`
   with inclusive first and last gameplay inputs and target x and z per line.
   This steers the stick toward each target. `CONKER_TEST_KEY_AT` holds the
   replay cursor at a specified input while ordinary stick and B inputs chase
@@ -245,6 +245,9 @@ recompiled functions that called it.
   `CONKER_TEST_BEETLES_AT` starts a bounded slingshot aiming interval at
   a gameplay input in Windy. It steers and presses Z with the slingshot
   equipped. The runner checks the unlock events and farmyard arrival.
+  `CONKER_TEST_MARVIN_AT` starts three cheese trips 240 gameplay inputs
+  apart. Each holds the cursor for pursuit and return, logging the extra
+  input counts separately. The test fails on a dropped piece or timeout.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

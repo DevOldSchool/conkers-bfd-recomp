@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 16)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 96)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 17)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 100)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,33 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_marvin_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("keep", "skip"):
+                case, = runner.choose(self.entries, [f"marvin-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), 4 if route == "quick" else 0)
+                self.assertEqual(play.call_args.args[3] - play.call_args.kwargs["marvin_at"], 720)
+
+    def test_marvin_requires_three_ordered_carries_and_handoffs(self):
+        lines = [f"[conker] test Marvin {action} trip {i // 2 + 1} at frame {100 + 30*i} after 20 inputs"
+                 for i, action in enumerate(["carried", "delivered"] * 3)]
+        self.assertEqual(runner.marvin_inputs("\n".join(lines)), 120)
+        for bad in (lines[:-1], lines[1:], lines[::-1], lines + lines, [lines[0]] * 2 + lines[2:],
+                    [lines[0].replace("20 inputs", "0 inputs")] + lines[1:]):
+            with self.assertRaises(ValueError):
+                runner.marvin_inputs("\n".join(bad))
+
+    def test_gate_followups_are_contiguous(self):
+        cut = runner.Cutscene
+        gate = [cut(10, 20, 12, 4, False), cut(20, 30, 12, 7, False), cut(30, 40, 12, 5, False)]
+        self.assertEqual(runner.story_sequences(gate, "keep"), [cut(10, 40, 12, 4, False)])
+        with self.assertRaises(ValueError):
+            runner.story_sequences(gate[::2], "keep")
 
     def test_beetles_continue_from_mrs_bee(self):
         for route in ("quick", "long"):

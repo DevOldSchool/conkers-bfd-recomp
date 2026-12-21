@@ -23,7 +23,7 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 16 checks |
+| `quick` | Default sample of 17 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -38,11 +38,12 @@ controller, debug reports or second machine are needed.
 | `teleport-gargoyle --cutscenes keep` | Same shortcut with all nine scripts playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
-| `story` | Four runs each of Hungover, Mrs Bee and the dung beetles, New Game through Scaredy Birdy and a separate ending through credits |
+| `marvin --route long --cutscenes keep --watch` | Walk to the gate and feed Marvin three times |
+| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles and Marvin, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 96 checks, including both modes of each shortcut |
+| `all` | All 100 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -96,6 +97,15 @@ the transition through scene 24 to scene 12, completion of The Experiment,
 and Feed Marvin becoming active at the farmyard entrance. Skip mode lets
 the short setup for The Experiment finish and skips the following film.
 This route ends before feeding Marvin.
+
+`marvin` starts at Barn Boys → Marvin. Quick uses four placements to reach
+the conversation and the three approaches to the cheese pen. Long walks
+the whole route. Both use stick and B inputs to chase moving cheese and
+carry it back through the jumping boxes. Each trip must stun, pick up and
+hand over the same piece. The final script and event 45 must complete.
+Use `marvin-quick marvin-long` to run all four combinations. Changing the
+cutscene timing of a raw recording can change where the boxes and cheese
+are when its fixed inputs play.
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
