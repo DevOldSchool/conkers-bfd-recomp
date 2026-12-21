@@ -11,6 +11,8 @@ namespace RT64 {
 struct FileSystem;
 }
 
+namespace conker::memory_pack { class UserTextures; }
+
 namespace conker::sharp_menus {
 
 // Whether the built-in menus pack is wanted (CONKER_SHARP_MENUS, on unless "0").
@@ -25,7 +27,7 @@ void dump_pack(const RT64::FileSystem& pack);
 
 // The user's packs' large skull fitted over the death skull, for packs without a death skull of
 // their own: loaded after them. Nothing if it is not wanted or cannot be made.
-std::shared_ptr<RT64::FileSystem> pack_death_skull(const std::vector<std::filesystem::path>& user_packs);
+std::shared_ptr<RT64::FileSystem> pack_death_skull(const memory_pack::UserTextures& packs);
 
 // The menu sign or picture sprite resource `resource` is a tile of, as "GAME1 2/3": its name and
 // which tile of it. Empty if it is none of the ones this pack knows. For the object inspector.

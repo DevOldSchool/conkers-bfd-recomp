@@ -73,6 +73,7 @@
 #include "enhancements/frame_rate/frame_rate.hpp"
 #include "enhancements/frame_rate/latency.hpp"
 #include "fixes/frame_effects.hpp"
+#include "fixes/soft_glows.hpp"
 #include "gbi/rt64_gbi.h"
 #include "hle/rt64_application.h"
 #include "render/rt64_render_target.h"
@@ -308,6 +309,7 @@ std::string g_graphics_api;
 
 // The built-in packs, made once from the ROM, and the user's packs.
 struct Packs {
+    std::shared_ptr<conker::soft_glows::Pack> glows;
     std::shared_ptr<RT64::FileSystem> font;
     std::shared_ptr<RT64::FileSystem> menus;
     // By Style, camera swap and the controls shown (pad_icons::shown), made when first wanted.
@@ -318,11 +320,13 @@ struct Packs {
     // The user's packs' large skull fitted over the death skull (sharp_menus::pack_death_skull),
     // made when first wanted.
     std::shared_ptr<RT64::FileSystem> pack_death_skull;
-    bool pack_death_skull_made = false;
+    std::shared_ptr<RT64::FileSystem> pack_glows;
+    bool pack_art_made = false;
 };
 
 Packs find_packs() {
     Packs packs;
+    packs.glows = conker::soft_glows::make_pack();
     if (conker::sharp_font::enabled()) {
         packs.font = conker::sharp_font::make_pack(recomp::get_rom());
         if (packs.font) conker::sharp_font::dump_pack(*packs.font);
@@ -346,6 +350,10 @@ bool use_packs(RT64::Application& app, Packs& packs, bool sharp, conker::pad_ico
     const bool user = conker::display::texture_packs();
     std::vector<RT64::ReplacementDirectory> directories;
     std::vector<std::string> names;
+    if (packs.glows) {
+        directories.emplace_back(packs.glows, "built-in soft glows");
+        names.push_back("built-in soft glows");
+    }
     if (sharp && packs.font) {
         directories.emplace_back(packs.font, "built-in sharp font");
         names.push_back("built-in sharp font");
@@ -376,9 +384,15 @@ bool use_packs(RT64::Application& app, Packs& packs, bool sharp, conker::pad_ico
         names.push_back("texture pack " + pack.filename().string());
     }
     if (!user_list.empty()) {
-        if (!packs.pack_death_skull_made) {
-            packs.pack_death_skull = conker::sharp_menus::pack_death_skull(user_list);
-            packs.pack_death_skull_made = true;
+        if (!packs.pack_art_made) {
+            const conker::memory_pack::UserTextures textures(user_list);
+            packs.pack_death_skull = conker::sharp_menus::pack_death_skull(textures);
+            if (packs.glows) packs.pack_glows = conker::soft_glows::pack_glows(textures);
+            packs.pack_art_made = true;
+        }
+        if (packs.pack_glows) {
+            directories.emplace_back(packs.pack_glows, "texture packs' soft glows");
+            names.push_back("texture packs' soft glows");
         }
         if (packs.pack_death_skull) {
             directories.emplace_back(packs.pack_death_skull, "texture packs' death skull");
@@ -731,6 +745,7 @@ public:
         }
         {
             conker::perf::Timer draw_timer(conker::perf::Part::RendererDraw);
+            conker::soft_glows::GlowPass light(memory, task_list, packs_.glows.get());
             if (frame_memory.memory == nullptr) {
                 app_->processDisplayLists(app_->core.RDRAM, list, 0, true);
             } else {

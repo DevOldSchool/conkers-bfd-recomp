@@ -1070,6 +1070,64 @@ func = "func_151D6778"
 before_vram = 0x151D6778
 text = "{ int conker_inspect_enter(uint8_t*, recomp_context*, uint32_t); if (conker_inspect_enter(rdram, ctx, 0x151D6778)) { func_151D6778(rdram, ctx); conker_inspect_leave(rdram, ctx); return; } }"
 
+# Stabilize the idle silhouette after the distance and bone bounds checks.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x15186B34
+text = "{ void conker_idle_shadow_bounds(uint8_t*, recomp_context*); conker_idle_shadow_bounds(rdram, ctx); }"
+
+# Project Conker's shadow only on visible fence material on his side of the panel.
+# Start before gathering static and moving receivers. See src/fixes/projected_shadow.cpp.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x15186BF8
+text = "{ void conker_shadow_begin(uint8_t*, recomp_context*); conker_shadow_begin(rdram, ctx); }"
+
+# Capture the clipped light-space coordinates before conversion to N64 vertices.
+[[patches.hook]]
+func = "func_15185F24"
+before_vram = 0x151863C4
+text = "{ void conker_shadow_vertex(uint8_t*, recomp_context*); conker_shadow_vertex(rdram, ctx); }"
+
+# Save the game's shadow material for moving gates, which are drawn later.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x15186E44
+text = "{ void conker_shadow_setup(uint8_t*, recomp_context*); conker_shadow_setup(rdram, ctx); }"
+
+# Mask each clipped panel. Submit fixed fences at the end of this caster's pass.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x15186EB0
+text = "{ void conker_shadow_polygon(uint8_t*, recomp_context*); conker_shadow_polygon(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x151870FC
+text = "{ void conker_shadow_finish(uint8_t*, recomp_context*); conker_shadow_finish(rdram, ctx); }"
+
+# Use the restored viewport to bias the gate projection by one depth step.
+[[patches.hook]]
+func = "func_15186794"
+before_vram = 0x151871D0
+text = "{ void conker_shadow_viewport(uint8_t*, recomp_context*); conker_shadow_viewport(rdram, ctx); }"
+
+# Submit moving fence shadows once the late prop pass has drawn their surfaces.
+[[patches.hook]]
+func = "func_151135C4"
+before_vram = 0x1511379C
+text = "{ void conker_shadow_draw_props(uint8_t*, recomp_context*); conker_shadow_draw_props(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_1518652C"
+before_vram = 0x15186758
+text = "{ void conker_shadow_fence(uint8_t*, gpr); conker_shadow_fence(rdram, ctx->r4); }"
+
+[[patches.hook]]
+func = "func_151873E4"
+before_vram = 0x1518753C
+text = "{ void conker_shadow_prop(uint8_t*, recomp_context*); conker_shadow_prop(rdram, ctx); }"
+
 # Conker's projected shadow is cast from overhead in the Heist intro's cutscenes, so it lies under his feet
 # instead of beside him. See src/fixes/projected_shadow.cpp. The Heist alien casts one too, from here to
 # 0x15187278 (src/fixes/alien_shadow.cpp). It also starts with the object inspector's draw tags.

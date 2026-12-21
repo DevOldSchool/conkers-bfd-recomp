@@ -661,6 +661,24 @@ second, for the connected pad's set only; `src/enhancements/pad_icons`), so
 none is stored; `CONKER_DUMP_PAD_ICONS=<dir>` writes the set in use out as a
 pack, and a texture pack can replace them.
 
+## Softer lantern glows
+
+RT64 fades the outer edge of the shared lantern sprite. With an HD texture
+pack, it also softens the bright ring and rays while preserving the centre.
+The game processes matching square images up to 2048 pixels wide listed in
+`rt64.json` in memory. Your texture pack files stay unchanged.
+
+In Count Batula's mansion, the two lanterns beside the portrait have a warm
+halo around the glass. It fades as you look up at the solid base or down
+over the cap.
+
+In the graveyard, the six hanging lanterns cast soft light from their side
+panes onto the grass, paths and dock. The solid bases leave the ground
+directly underneath in shade. The light follows the slope of the ground and
+stays visible when you look down past the lantern.
+
+Set `CONKER_SOFT_GLOWS=0` to compare with the original lighting.
+
 ## Sharper text
 
 The game's text font is enlarged 8 times with Super-xBR, a pixel-art
