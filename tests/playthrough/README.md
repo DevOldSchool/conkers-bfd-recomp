@@ -206,6 +206,24 @@ if the game is still playable. Investigate the first difference before
 replacing a reference. Repeating an incomplete playthrough only proves it
 still reaches the recorded point.
 
+### Check a new take
+
+Run all three replay checks together on a headless build. Each uses a
+separate temporary profile. Reduce `--jobs` if resources are limited.
+
+```sh
+python3 tools/playthrough.py --replay build/routes/haybot --cutscenes all --jobs 3 --keep
+```
+
+This runs recorded timing, early skips and full scenes independently.
+It checks the recorded route and does not establish that a new objective
+was achieved. With `--keep`, the exact replay writes a compact JSON
+`recording-recorded/route.log` alongside the detailed logs. It lists
+scene changes, completed events, script starts, sampled player positions
+every 60 frames and button holds (start frame, duration, buttons).
+Times are one-based game frames. For new continuations this summary starts
+at `live_start`, while verification still covers the complete take.
+
 ### Cutscene timing
 
 Use `--cutscenes` with `hungover`, `mrs-bee`, `--record`, `--replay` or any one teleport shortcut.

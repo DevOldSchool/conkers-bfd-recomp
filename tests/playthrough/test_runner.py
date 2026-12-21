@@ -76,6 +76,26 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(len(play.call_args.args[7]), 9 if route == "quick" else 0)
                 self.assertEqual(bool(play.call_args.kwargs["walk"]), route == "long")
 
+    def test_replay_matrix_isolated(self):
+        args = SimpleNamespace(cutscenes="all")
+        cases = runner.replay_cases(args)
+        self.assertEqual([name for name, _, _ in cases],
+                         ["recording-recorded", "recording-skip", "recording-keep"])
+        with patch.object(runner, "replay_recording") as replay:
+            for _, _, test in cases:
+                test(args, Path("test"))
+            self.assertEqual([c.args[0].cutscenes for c in replay.call_args_list], [None, "skip", "keep"])
+            self.assertEqual(args.cutscenes, "all")
+
+    def test_continuation_summary(self):
+        rows = [["0", "1", "06", "1", "100", "10.4", "-12.9"]] * 130
+        cuts = [runner.Cutscene(2, 9, 6, 7, True), runner.Cutscene(72, 88, 6, 4, True)]
+        pad = runner.script([runner.press(10, "B"), runner.press(78, "A", 5)], 131)
+        summary = runner.route_summary(runner.trace("", rows), rows, cuts, 70, pad)
+        self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
+        self.assertEqual(summary["scripts"], [[72, 6, 4]])
+        self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
     def test_bee_routes(self):
         for route in ("quick", "long"):
             for mode in ("skip", "keep"):

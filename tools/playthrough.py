@@ -3,6 +3,7 @@
 import argparse
 import concurrent.futures
 import csv
+from copy import copy
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import partial
@@ -626,6 +627,8 @@ def record(args, image):
         end = min(len(rows) + 1, count)
         expected = trace(output, rows[:end - 1])
         expected.update(unlocked=args.unlocked, end=end)
+        if source:
+            expected["live_start"] = length + 1
         try:
             cuts = read_cutscenes(output, mode, end)
             index_recording(expected, rows[:end - 1], cuts)
@@ -674,6 +677,38 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     return log, scenes, rows, cuts
 
 
+def replay_cases(args):
+    if args.cutscenes != "all":
+        return [("recording", "recording", replay_recording)]
+
+    def variant(args, folder, mode):
+        local = copy(args)
+        local.cutscenes = mode
+        return replay_recording(local, folder)
+
+    return [("recording-" + (mode or "recorded"), "recording", partial(variant, mode=mode))
+            for mode in (None, "skip", "keep")]
+
+
+def route_summary(route, rows, cuts, start, pad):
+    """Summarise the verified replay without printing raw pad or frame logs."""
+    completed = [event for event in route["completed"] if event[0] >= start]
+    scripts = [[c.start, c.scene, c.script] for c in cuts if c.start >= start]
+    scenes = [entry for entry in route["scenes"] if entry[0] >= start]
+    points = [[t, *map(round, position(rows[t - 1]))] for t in range(start, len(rows) + 1, 60)]
+    actions = []
+    inputs = (line.split()[2] for line in pad.splitlines() if not line.startswith("#"))
+    buttons = (int(port.split(":")[1].split(",")[0], 16) for port in inputs)
+    t = start
+    for mask, group in itertools.groupby(itertools.islice(buttons, start - 1, len(rows))):
+        duration = sum(1 for _ in group)
+        if mask:
+            actions.append([t, duration, [name for name, bit in regress.BUTTONS.items() if mask & bit]])
+        t += duration
+    return dict(start=start, end=len(rows) + 1, scenes=scenes, completed=completed,
+                scripts=scripts, path=points, actions=actions)
+
+
 def replay_recording(args, folder):
     expected = json.loads((args.replay / "expected.json").read_text())
     end = expected["end"]
@@ -687,10 +722,14 @@ def replay_recording(args, folder):
         baseline = folder / "baseline" if args.cutscenes else folder
         mode = "trace" if args.cutscenes or indexed else None
         log, _, rows, cuts = play_inputs(args, baseline, pad, end, expected["unlocked"], mode)
-        check_trace(expected, trace(log, rows))
+        actual = trace(log, rows)
+        check_trace(expected, actual)
         if indexed:
             require(expected["cutscenes"] == [asdict(c) for c in cuts], "recorded cutscene timing changed")
         if not args.cutscenes:
+            if args.keep:
+                summary = route_summary(actual, rows, cuts, expected.get("live_start", 1), pad)
+                (folder / "route.log").write_text(json.dumps(summary) + "\n")
             if not indexed:
                 return
             return dict(cutscenes="recorded", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=end)
@@ -1094,12 +1133,14 @@ def main():
     movies.add_argument("--replay", type=Path, help="check a trusted reference directory instead of built-in cases")
     parser.add_argument("--continue-from", type=Path, help="replay a trusted take, then record live input")
     parser.add_argument("--unlocked", action="store_true", help="start --record with CHAPTERS unlocked")
-    parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep"),
+    parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep", "all"),
                         help="record or replay as played (default), request early skips, or watch in full. "
-                             "Teleport shortcuts default to skip.")
+                             "Use all to check all three replay modes. Teleport shortcuts default to skip.")
     parser.add_argument("--route", choices=("quick", "long"), help="Story travel (default quick)")
     parser.add_argument("--watch", action="store_true", help="play a route visibly at 1x with audio")
     args = parser.parse_args()
+    if args.cutscenes == "all" and not args.replay:
+        parser.error("--cutscenes all needs --replay")
     continuous = args.selectors in (["hungover"], ["mrs-bee"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
@@ -1157,7 +1198,7 @@ def main():
             parser.error(str(exc))
         return 0
     if args.replay:
-        selected = [("recording", "recording", replay_recording)]
+        selected = replay_cases(args)
     OUT.mkdir(parents=True, exist_ok=True)
     args.output = Path(tempfile.mkdtemp(prefix="run-", dir=OUT))
     print(f"Results in {args.output}", flush=True)
