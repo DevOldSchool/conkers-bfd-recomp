@@ -242,6 +242,9 @@ recompiled functions that called it.
   the key. Subtract the logged pursuit length and cutscene lengths when
   comparing game frames to replay inputs. These controls apply only to
   offline fixed-step replays with cutscene skipping or keeping enabled.
+  `CONKER_TEST_BEETLES_AT` starts a bounded slingshot aiming interval at
+  a gameplay input in Windy. It steers and presses Z with the slingshot
+  equipped. The runner checks the unlock events and farmyard arrival.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

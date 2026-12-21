@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 15)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 92)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 16)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 96)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,41 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_beetles_continue_from_mrs_bee(self):
+        for route in ("quick", "long"):
+            for mode in ("keep", "skip"):
+                case, = runner.choose(self.entries, [f"dung-beetles-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), int(route == "quick"))
+                self.assertTrue(play.call_args.kwargs["beetles_at"])
+
+    def test_beetles_require_shots_unlock_and_farmyard(self):
+        shots = [f"test beetle shot at slot {n} at input 80" for n in (9, 10, 11, 12)]
+        lines = shots + ["[conker] event 22 status 1 -> 3 (scene 6, frame 90)",
+                         "[conker] event 45 status 0 -> 1 (scene 12, frame 100)"]
+        rows = [["0", "0", "0C", "1", "717", "-480", "-5909"]]
+        events = [[6, n] for n in (10, 20, 19, 21, 22)]
+        state = {"scene": 12, "u8:0x800D2F31": 3}
+        arrival = SimpleNamespace(read=state.__getitem__)
+        runner.check_beetles("\n".join(lines), rows, events, arrival)
+        for i in range(len(lines)):
+            with self.assertRaises(ValueError):
+                runner.check_beetles("\n".join(lines[:i] + lines[i+1:]), rows, events, arrival)
+        with patch.dict(state, {"u8:0x800D2F31": 1}), self.assertRaises(ValueError):
+            runner.check_beetles("\n".join(lines), rows, events, arrival)
+        with self.assertRaises(ValueError):
+            runner.check_beetles("\n".join(lines), rows, events[:-1], arrival)
+
+    def test_barn_boys_setup_must_finish(self):
+        cut = runner.Cutscene
+        short = [cut(10, 74, 24, 21, False), cut(74, 90, 24, 12, True)]
+        self.assertEqual(runner.story_sequences(short, "skip"), [cut(10, 90, 24, 21, True)])
+        with self.assertRaises(ValueError):
+            runner.story_sequences([cut(10, 26, 24, 21, True)], "skip")
 
     def test_bee_routes(self):
         for route in ("quick", "long"):

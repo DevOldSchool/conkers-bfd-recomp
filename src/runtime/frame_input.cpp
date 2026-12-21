@@ -853,6 +853,49 @@ void test_walk(uint8_t* rdram, uint32_t input, Port& pad) {
     }
 }
 
+// Aim and fire the slingshot using pad input only. The camera starts at
+// different angles depending on how Conker stepped onto the Windy B pad.
+void test_beetles(uint8_t* rdram, uint32_t input, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_BEETLES_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input < start || input >= start + 850) return;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || !player.has_view || player.scene != 6) return;
+    // Only steer while holding the slingshot. Model 68 also appears
+    // elsewhere in Windy, so target just the four guarding this path.
+    const uint32_t block = MEM_W(0, kseg0(0x800CC5EC));
+    if (block < 0x80000000 || block >= 0x80800000 - 0x78 || MEM_BU(0x78, kseg0(block)) != 2) return;
+    static constexpr float yaw[] = {-87, -80, -127, -110};
+    static constexpr float pitch[] = {12, 17, 17, 16};
+    static constexpr int slot[] = {9, 11, 10, 12};
+    for (int i = 0; i < 4; ++i) {
+        const auto actor = kseg0(0x800CC2D0 + slot[i] * 0x32C);
+        if (MEM_BU(4, actor) != 68) continue;
+        float dx = std::remainder(player.camera_yaw - yaw[i], 360.0f);
+        float dy = pitch[i] - player.camera_pitch;
+        if (!std::isfinite(dx) || !std::isfinite(dy)) return;
+        // Damp overshoot as the camera coasts after releasing the stick.
+        static float prev_yaw = 0, prev_pitch = 0;
+        float vx = std::remainder(player.camera_yaw - prev_yaw, 360.0f);
+        float vy = player.camera_pitch - prev_pitch;
+        prev_yaw = player.camera_yaw;
+        prev_pitch = player.camera_pitch;
+        auto stick = [](float error) {
+            if (std::abs(error) < 0.65f) return 0;
+            return int(std::copysign(std::min(75.0f, 12.0f + 4.0f * std::abs(error)), error));
+        };
+        pad.stick_x = stick(dx + 4 * vx);
+        pad.stick_y = stick(dy - 4 * vy);
+        static uint32_t shot = 0;
+        if (std::abs(dx) < 1.0f && std::abs(dy) < 1.2f && input - shot >= 49) {
+            pad.buttons |= conker::input::kZ;
+            shot = input;
+            std::printf("[conker] test beetle shot at slot %d at input %u\n", slot[i], input);
+        }
+        return;
+    }
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1150,7 +1193,10 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
             record = replayed[input - 1];
             if (adjust) {
                 if (test_key(rdram, input, frame, record.ports[0])) --gameplay;
-                else test_walk(rdram, input, record.ports[0]);
+                else {
+                    test_walk(rdram, input, record.ports[0]);
+                    test_beetles(rdram, input, record.ports[0]);
+                }
             }
         } else {
             record = Record{};
@@ -1174,7 +1220,11 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         record.ports[0].buttons &= ~conker::input::kL;
         // D_800BE710 is a rising edge. Release L if it was already down at
         // the trigger and retry until the game accepts the press.
-        if (mode == Cutscenes::Skip && MEM_BU(0, kseg0(kSkipFade)) == 0 &&
+        // The short setup for The Experiment must finish to preserve
+        // event 193 on the Barn Boys route. Skip the following movie.
+        const bool experiment_setup = MEM_W(0, kseg0(0x800BE9F0)) == 24 &&
+                                      MEM_BU(0, kseg0(0x800C35E8)) == 21;
+        if (mode == Cutscenes::Skip && !experiment_setup && MEM_BU(0, kseg0(kSkipFade)) == 0 &&
             (MEM_HU(0, kseg0(kPreviousButtons)) & conker::input::kL) == 0) {
             record.ports[0].buttons |= conker::input::kL;
         }

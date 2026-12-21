@@ -80,7 +80,7 @@ def environment(folder):
 
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
-           cutscenes=None, teleports=(), key_at=None, walk=()):
+           cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
@@ -88,6 +88,8 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
     if getattr(args, "watch", False):
         env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
                    CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if beetles_at:
+        env["CONKER_TEST_BEETLES_AT"] = str(beetles_at)
     if key_at:
         env["CONKER_TEST_KEY_AT"] = str(key_at)
     if walk:
@@ -546,7 +548,7 @@ def story_sequences(cuts, mode=None):
     # The pan hit, The Table Problem and hive delivery start sequences. L can end
     # the whole sequence early. Otherwise every follow-up must start on
     # the same input frame as the previous script ends, with no gameplay.
-    followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1)}
+    followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -554,7 +556,10 @@ def story_sequences(cuts, mode=None):
         if not tail:
             sequences.append(first)
             continue
-        if mode:
+        # At the Barn Boys transition, skipping the setup instead of the
+        # following throne scene can bypass completion of event 193.
+        setup = (first.scene, first.script) == (24, 21)
+        if mode and not setup:
             require(first.skipped == (mode == "skip"), f"wrong cutscene skip behavior for {first}")
         last = first
         for script_id in tail:
@@ -564,6 +569,8 @@ def story_sequences(cuts, mode=None):
             require(part and (part.scene, part.script, part.start) == (first.scene, script_id, last.end),
                     f"expected cutscene {first.scene}/{script_id} at frame {last.end}, got {part}")
             last = part
+        if setup and mode:
+            require(not first.skipped and last.skipped == (mode == "skip"), "wrong Barn Boys transition")
         sequences.append(Cutscene(first.start, last.end, first.scene, first.script, last.skipped))
     return sequences
 
@@ -577,8 +584,12 @@ def check_retimed(expected, original, actual, cuts, rows, mode=None, log=""):
     # cutscene completes an event can change when the game's skip handler runs.
     elapsed = actual_elapsed = 0
     for ref, got in itertools.zip_longest(original, cuts):
-        require(ref and got and (ref.scene, ref.script, ref.start - elapsed) ==
-                (got.scene, got.script, got.start - actual_elapsed),
+        # During the walk from the hive to the pad and out to the farm,
+        # the trigger can move one input across the script boundary. Keep
+        # the waypoint, script order and event checks for the whole journey.
+        tolerance = int(ref is not None and (ref.scene, ref.script) in ((6, 5), (6, 21), (24, 21)))
+        require(ref and got and (ref.scene, ref.script) == (got.scene, got.script) and
+                abs((ref.start - elapsed) - (got.start - actual_elapsed)) <= tolerance,
                 f"cutscene diverged, expected {ref}, got {got}")
         if mode == "skip" and ref.skipped:
             require(got.skipped, f"lost a working skip in scene {got.scene}, script {got.script}")
@@ -656,7 +667,7 @@ def input_length(path):
     return count
 
 
-def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=()):
+def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=(), beetles_at=None):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
@@ -664,7 +675,7 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     timed = mode in ("skip", "keep")
     timeout = 900 if getattr(args, "watch", False) else (300 if timed else 90)
     with running(args, folder, pad, end, dumps, cutscenes=mode,
-                 teleports=teleports, key_at=key_at, walk=walk) as proc:
+                 teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at) as proc:
         log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
@@ -951,7 +962,39 @@ def check_hive(folder, samples):
             "missing Mrs Bee cash reward")
 
 
-def mrs_bee(args, folder, entry, mode, route):
+def beetle_path(inputs, walk, start):
+    # Step onto the slingshot pad, equip with B and answer the lesson.
+    for lo, hi, x, z in ((0, 100, 490, -1593), (101, 145, 534, -1043), (146, 225, 1060, 100)):
+        walk.append((start + lo, start + hi, x, z))
+    inputs.append(press(start + 270, "B"))
+    inputs.extend(press(start + j, "A", 3) for j in range(303, 550, 7))
+
+    # After the fourth beetle falls, cross the opened path into the farmyard.
+    crossing = start + 1510
+    first = crossing
+    for duration, x, z in ((40, 653, -58), (30, 214, -317), (30, -235, -453), (30, -730, -394),
+                           (30, -1124, -118), (30, -1617, -64), (45, -1760, -500),
+                           (38, -1531, -889), (60, -1230, -1880)):
+        walk.append((first, first + duration - 1, x, z))
+        first += duration
+    inputs.extend(press(crossing + j, "A", duration) for j, duration in ((38, 6), (123, 7), (175, 8)))
+
+
+def check_beetles(log, rows, events, arrival):
+    targets = set(re.findall(r"test beetle shot at slot (\d+) ", log))
+    require(targets == {"9", "10", "11", "12"}, "missing slingshot targets")
+    # The logger compares adjacent frames only while the event table
+    # pointer stays fixed. Read the result after the farmyard has loaded.
+    route = [[6, event] for event in (10, 20, 19, 21, 22)]
+    require(events in (route, route + [[12, 193]]), f"unexpected Windy progression {events}")
+    require(arrival.read("scene") == 12 and arrival.read("u8:0x800D2F31") == 3,
+            "The Experiment did not complete in Barn Boys")
+    opened = event_after(log, 6, 22, 3, 0)
+    event_after(log, 12, 45, 1, opened)
+    require(math.dist(position(rows[-1]), (717, -480, -5909)) < 25, "wrong Barn Boys entrance")
+
+
+def mrs_bee(args, folder, entry, mode, route, beetles=False):
     inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78)] + [press(52, "A", 3), press(98, "A", 3)]
     points, walk = [], [(225, 363, 650, -2760)]
     if route == "long":
@@ -979,14 +1022,31 @@ def mrs_bee(args, folder, entry, mode, route):
     # Physical frames include the conversation and the wasps' arrival.
     chase = start + (32 if mode == "skip" else 1249)
     samples = [340, chase + 120, chase + 430, end + (48 if mode == "skip" else 3584) - 30]
+    beetles_at = None
+    if beetles:
+        beetle_path(inputs, walk, end)
+        beetles_at = end + 610
+        end += 1990
+        # The final sample is 30 frames before exit, after the scene load.
+        arrival = end + (192 if mode == "skip" else 7613) - 30
+    dumps = [96, *samples]
+    if beetles:
+        dumps.append(arrival)
     log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
-                                         [96, *samples], points, walk=walk)
-    require(check_entry(entry, folder, 98, log, scenes) == [29, 6], "left Windy")
+                                         dumps, points, walk=walk, beetles_at=beetles_at)
+    path = check_entry(entry, folder, 98, log, scenes)
+    require(path == ([29, 6, 24, 12] if beetles else [29, 6]), f"wrong Windy route {path}")
     require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
-    scripts = [2, 7, 8] if mode == "skip" else [2, 7, 8, 3, 1]
-    require([(c.scene, c.script) for c in cuts] == [(6, s) for s in scripts] and
-            all(c.skipped == (mode == "skip") for c in cuts), "wrong Mrs Bee scripts")
-    require([e[1:] for e in trace(log, rows)["completed"]] == [[6, 10]], "missing hive delivery")
+    scripts = [(6, 2), (6, 7), (6, 8)]
+    events = [e[1:] for e in trace(log, rows)["completed"]]
+    if beetles:
+        scripts.extend([(6, 5), (6, 21), (6, 37), (6, 39), (24, 21)])
+        check_beetles(log, rows, events, regress.Dump(folder / f"frame{arrival}.bin"))
+    else:
+        require(events == [[6, 10]], "missing hive delivery")
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == scripts and
+            all(c.skipped == (mode == "skip") for c in sequences), "wrong Windy scripts")
     check_hive(folder, samples)
     check_watch(args, log)
     return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
@@ -1054,6 +1114,8 @@ def cases(entries):
                 hungover, entry=by_key["hungover-scaredy-birdy"], mode=mode, route=route)
             yield f"mrs-bee-{route}-{mode}", "story", partial(
                 mrs_bee, entry=by_key["windy-mrs-bee"], mode=mode, route=route)
+            yield f"dung-beetles-{route}-{mode}", "story", partial(
+                mrs_bee, entry=by_key["windy-mrs-bee"], mode=mode, route=route, beetles=True)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -1067,7 +1129,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -1121,7 +1183,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"hungover, mrs-bee, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, mrs-bee, dung-beetles, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1141,10 +1203,10 @@ def main():
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
-    continuous = args.selectors in (["hungover"], ["mrs-bee"]) or (not args.selectors and bool(args.route or args.watch))
+    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
-            parser.error("--route and --watch apply to hungover or mrs-bee")
+            parser.error("--route and --watch apply to hungover, mrs-bee or dung-beetles")
         name = args.selectors[0] if args.selectors else "hungover"
         args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
@@ -1175,6 +1237,8 @@ def main():
         for name, group, _ in selected:
             if group == "story" and name.startswith("hungover-"):
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
+            if name.startswith("dung-beetles-"):
+                goals[name] = "Return the hive, defeat the beetles and enter Barn Boys"
             if name.startswith("mrs-bee-"):
                 goals[name] = goals["windy-mrs-bee"]
             if group == "teleport":

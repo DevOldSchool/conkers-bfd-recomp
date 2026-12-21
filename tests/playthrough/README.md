@@ -23,12 +23,13 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 15 checks |
+| `quick` | Default sample of 16 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
 | `mrs-bee --route quick` | Meet Mrs Bee, skip the uphill journey and carry the hive back |
 | `mrs-bee --route long --cutscenes keep` | Walk both ways and watch the complete reward sequence |
+| `dung-beetles --route long --watch` | Complete Mrs Bee, shoot the beetles and enter Barn Boys |
 | `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
 | `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
 | `teleport-pan-handled` | Answer the tutorials, stun and collect the key, unlock the door and leave |
@@ -37,11 +38,11 @@ controller, debug reports or second machine are needed.
 | `teleport-gargoyle --cutscenes keep` | Same shortcut with all nine scripts playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
-| `story` | Four runs each of Hungover and Mrs Bee, New Game through Scaredy Birdy and a separate ending through credits |
+| `story` | Four runs each of Hungover, Mrs Bee and the dung beetles, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 92 checks, including both modes of each shortcut |
+| `all` | All 96 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -87,9 +88,16 @@ on the approach to the hive. Teleporting with the hive can leave it behind.
 Both routes check that the hive stays near Conker at two points on the way
 back, event 10 completes, and cash increases by $100.
 
-The next recording is the **dung beetle map unlock** after route 4 (Mrs Bee)
-and before route 5 (Marvin). This is an intermediate objective in Windy.
-Keep the 62 CHAPTERS rows unchanged. To continue a trusted Mrs Bee recording
+`dung-beetles` continues after route 4 (Mrs Bee) and before route 5 (Marvin).
+It uses one CHAPTERS selection. Both travel modes walk to the B pad, equip
+the slingshot, answer the lesson and use camera feedback to aim and press Z.
+The check requires shots at all four targets, events 20, 19, 21 and 22,
+the transition through scene 24 to scene 12, completion of The Experiment,
+and Feed Marvin becoming active at the farmyard entrance. Skip mode lets
+the short setup for The Experiment finish and skips the following film.
+This route ends before feeding Marvin.
+
+To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
 
 ```sh
@@ -101,8 +109,7 @@ Wait for the original take to finish playing, then take control, unlock the
 path and close the game after the result is visible. The new recording
 includes the original inputs and the live continuation. It inherits the
 initial profile and plays the original cutscenes exactly as recorded. The
-runner checks the prefix on close. The map unlock itself needs its own
-verification once recorded.
+runner checks the prefix on close. The built-in check runs without the take.
 
 ## What a pass means
 
@@ -251,7 +258,10 @@ They do not infer cutscenes from silence or the player's button timing.
 
 For a timed replay, the runner checks script identities and their start
 points in the gameplay inputs, scene and completed event order, and player
-position every 300 gameplay frames and at the end. New Game has two valid
+position every 300 gameplay frames and at the end. In retimed runs the two
+Windy triggers on the approach to the B pad (6/5 and 6/21) and the farmyard
+transition (24/21) allow one input of variation. Exact replay still checks
+the original frame numbers. New Game has two valid
 openings. Keeping it must include the pub and the walk home. Skipping it
 must go directly from the throne to Hungover. The runner checks those paths
 separately, including the start of training, and resumes comparison at
