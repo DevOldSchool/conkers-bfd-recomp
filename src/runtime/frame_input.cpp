@@ -799,8 +799,7 @@ bool test_in_cutscene(uint8_t* rdram, uint32_t frame) {
     return script >= 0;
 }
 
-#ifndef CONKER_RENDERER_RT64
-// Headless replay only. A row is a gameplay input number, scene and x y z.
+// Offline story replays only. A row is a gameplay input number, scene and x y z.
 void test_teleports(uint8_t* rdram, uint32_t input) {
     static const char* path = std::getenv("CONKER_TEST_TELEPORTS");
     if (!path) return;
@@ -824,7 +823,108 @@ void test_teleports(uint8_t* rdram, uint32_t input) {
     }
     next = 0;
 }
-#endif
+
+// Each inclusive gameplay interval aims the stick at a world-space landmark.
+// Collision, speed, gravity and camera movement remain under game control.
+void test_walk(uint8_t* rdram, uint32_t input, Port& pad) {
+    static const char* path = std::getenv("CONKER_TEST_WALK");
+    if (!path) return;
+    static std::ifstream file(path);
+    static uint32_t first = 0, last = 0;
+    static float x, z;
+    if (input > last) {
+        file >> std::ws;
+        if (file.eof()) return;
+        if (!(file >> first >> last >> x >> z) || first < input || last < first ||
+            !std::isfinite(x) || !std::isfinite(z)) {
+            std::fprintf(stderr, "[conker] invalid walking target at input %u\n", input);
+            std::_Exit(1);
+        }
+    }
+    if (input < first) return;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || !player.has_view) return;
+    const float dx = x - player.x, dz = z - player.z;
+    const float distance = std::hypot(dx, dz);
+    const float forward = player.camera_yaw * (3.14159265f / 180.0f);
+    if (std::isfinite(distance) && std::isfinite(forward) && distance > 18) {
+        pad.stick_x = std::lround(80.0f * (-dx * std::cos(forward) + dz * std::sin(forward)) / distance);
+        pad.stick_y = std::lround(80.0f * (dx * std::sin(forward) + dz * std::cos(forward)) / distance);
+    }
+}
+
+// A moving key can take a different path across runs. Hold one replay input
+// while we steer on the real pad, hit the key with B and take it to the door.
+// Never write the key, player, event flags or door state.
+bool test_key(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_KEY_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input != start) return false;
+    static uint32_t steps = 0, last_swing = 0;
+    static bool hit = false, carried = false;
+    static constexpr uint32_t key = 0x800CC2D0 + 0x32C;
+    const int scene = MEM_W(0, kseg0(0x800BE9F0));
+    if (scene == 41 && carried) {
+        std::printf("[conker] test key returned at frame %u after %u inputs\n", frame, steps);
+        return false;
+    }
+    if (scene != 46 || !test_story_playing(rdram) || ++steps > 900) {
+        std::fprintf(stderr, "[conker] test key failed: %s, scene %d at frame %u\n",
+                     carried ? "no exit" : hit ? "no pickup" : "no pan hit", scene, frame);
+        std::_Exit(1);
+    }
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || !player.has_view) return true;
+    float x = 840, z = 840;  // Once carrying the key, walk through the door.
+    if (!carried) {
+        if (MEM_BU(4, kseg0(key)) != 140) {
+            std::fprintf(stderr, "[conker] test key failed: actor 1 missing at frame %u\n", frame);
+            std::_Exit(1);
+        }
+        auto coord = [rdram](uint32_t addr) {
+            uint32_t bits = MEM_W(0, kseg0(addr));
+            float v;
+            std::memcpy(&v, &bits, sizeof(v));
+            return v;
+        };
+        x = coord(key + 0x14);
+        z = coord(key + 0x1C);
+        const float height = coord(key + 0x18);
+        const int link = MEM_BU(0x65, kseg0(key));
+        if (!hit && last_swing && steps - last_swing < 40 && height > 50 && !link) {
+            hit = true;
+            std::printf("[conker] test key hit at frame %u height %.1f\n", frame, height);
+        }
+        if (hit && link == 1) {
+            carried = true;
+            std::printf("[conker] test key picked up at frame %u\n", frame);
+            return true;
+        }
+    }
+    const float dx = x - player.x, dz = z - player.z;
+    const float distance = std::hypot(dx, dz);
+    const float radians = 3.14159265f / 180.0f;
+    const float forward = player.camera_yaw * radians;
+    const float facing = player.facing * radians;
+    if (!std::isfinite(distance) || !std::isfinite(forward) || !std::isfinite(facing)) {
+        std::fprintf(stderr, "[conker] test key failed: invalid position at frame %u\n", frame);
+        std::_Exit(1);
+    }
+    // Project the target onto the camera's right and forward directions.
+    if (distance > 1.0f) {
+        pad.stick_x = std::lround(80.0f * (-dx * std::cos(forward) + dz * std::sin(forward)) / distance);
+        pad.stick_y = std::lround(80.0f * (dx * std::sin(forward) + dz * std::cos(forward)) / distance);
+    }
+    // Allow the swing to finish. A stunned key needs time to land before
+    // pickup. If it gets away, approach again and take another swing.
+    if (!carried && steps - last_swing > (hit ? 115u : 38u) && distance < 185 &&
+        dx * std::sin(facing) + dz * std::cos(facing) > 0.62f * distance) {
+        pad.buttons |= conker::input::kB;
+        last_swing = steps;
+        std::printf("[conker] test key swing at frame %u distance %.1f\n", frame, distance);
+    }
+    return true;
+}
 
 void test_exit_at(uint32_t frame, uint32_t input) {
     test_setup();
@@ -1031,17 +1131,19 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     if (!replayed.empty()) {
         // Retimed logs contain gameplay inputs only. Keep the same pad connected
         // while the game runs the script and any skip fade on its own clock.
+        static uint32_t gameplay = 0;
         if (adjust) {
-            static uint32_t gameplay = 0;
             if (!waiting) ++gameplay;
             input = gameplay;
-#ifndef CONKER_RENDERER_RT64
             if (!waiting) test_teleports(rdram, input);
-#endif
         }
         const bool available = input > 0 && input <= replayed.size();
         if (!waiting && available) {
             record = replayed[input - 1];
+            if (adjust) {
+                if (test_key(rdram, input, frame, record.ports[0])) --gameplay;
+                else test_walk(rdram, input, record.ports[0]);
+            }
         } else {
             record = Record{};
             // Past the end of a replay all ports stay connected as they were.

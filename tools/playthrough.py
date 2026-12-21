@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""US headless playthrough checks. See tests/playthrough/README.md."""
+"""US playthrough checks. See tests/playthrough/README.md."""
 import argparse
 import concurrent.futures
 import csv
@@ -78,11 +78,22 @@ def environment(folder):
     return env
 
 
-def launch(args, folder, replay, end, dumps=(), network=(), token=None, *, cutscenes=None, teleports=()):
+def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
+           cutscenes=None, teleports=(), key_at=None, walk=()):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
     env.update(CONKER_TEST_SPEED="16", CONKER_TEST_EXIT_AT=str(end))
+    if getattr(args, "watch", False):
+        env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
+                   CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if key_at:
+        env["CONKER_TEST_KEY_AT"] = str(key_at)
+    if walk:
+        require(not teleports, "walking routes cannot teleport")
+        path = folder / "walk.log"
+        path.write_text("".join(" ".join(map(str, row)) + "\n" for row in walk))
+        env["CONKER_TEST_WALK"] = str(path)
     if cutscenes:
         env["CONKER_TEST_CUTSCENES"] = cutscenes
     if teleports:
@@ -113,7 +124,7 @@ def finish(process, folder, end, timeout):
     # With variable-length cutscenes the caller checks the gameplay input count.
     exit_at = re.search(r"\[conker\] test exit at frame (\d+)\n", log)
     if code or not exit_at:
-        error = re.search(r"\[conker\] ((?:refused|invalid) test teleport[^\n]*)", log)
+        error = re.search(r"\[conker\] ((?:(?:refused|invalid) test (?:teleport|walking)|test key failed)[^\n]*)", log)
         raise ValueError(error[1] if error else f"early exit ({code})")
     if end is None:
         end = int(exit_at[1])
@@ -627,19 +638,23 @@ def input_length(path):
     return count
 
 
-def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=()):
+def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=()):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
         (saves / "conker_us.bin").write_bytes(unlock(chapters()))
     timed = mode in ("skip", "keep")
-    with running(args, folder, pad, end, dumps, cutscenes=mode, teleports=teleports) as proc:
-        log, scenes, rows = finish(proc, folder, None if timed else end, (300 if timed else 90) + end // 60)
+    timeout = 900 if getattr(args, "watch", False) else (300 if timed else 90)
+    with running(args, folder, pad, end, dumps, cutscenes=mode,
+                 teleports=teleports, key_at=key_at, walk=walk) as proc:
+        log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
     cuts = read_cutscenes(log, mode, len(rows) + 1) if mode else []
     if timed:
         count = len(rows) + 1 - sum(c.end - c.start for c in cuts)
+        if key_at:
+            count -= key_inputs(log)
         require(count == end, f"expected {end} gameplay inputs, got {count}")
     return log, scenes, rows, cuts
 
@@ -695,58 +710,162 @@ def scaredy_birdy(args, folder, entry, mode):
     return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
 
 
-def check_pan_interactions(folder):
-    # During both interactive tutorials the player holds item 42 until
-    # the responses are finished. These are ordinary input frames.
-    def sample(frame):
-        return regress.Dump(folder / f"frame{frame}.bin")
+def key_inputs(log):
+    markers = re.findall(r"\[conker\] test key (swing|hit|picked up|returned) at frame (\d+)", log)
+    require([name for name, _ in markers if name != "swing"] == ["hit", "picked up", "returned"]
+            and markers[0][0] == "swing" and markers[-1][0] == "returned"
+            and all(int(a[1]) < int(b[1]) for a, b in zip(markers, markers[1:])),
+            "expected a pan swing, key hit, pickup and return")
+    result = re.search(r"test key returned at frame \d+ after (\d+) inputs", log)
+    require(result and 0 < int(result[1]) <= 900, "missing key pursuit duration")
+    return int(result[1])
 
-    for name, start, end in (("jump", 980, 1138), ("pan", 1490, 1608)):
-        require(sample(start).read("player.item") == 42, f"missing {name} tutorial")
-        require(sample(end).read("player.item") == 0, f"did not finish {name} tutorial")
 
-    # The running key is actor 1 in this room. A hit launches it into the
-    # air. After pickup, +0x65 links it to Conker (slot 0 plus one).
-    key = regress.ACTORS + regress.ACTOR_SIZE
-    hit, carried = sample(1637), sample(1730)
-    for dump in (hit, carried):
-        require(dump.read("scene") == 46 and dump.read(f"u8:{key + 4:#x}") == 140, "missing key in side room")
-    require(hit.read(f"f32:{key + 0x18:#x}") > 50 and hit.read(f"u8:{key + 0x65:#x}") == 0,
-            "pan missed the running key")
-    require(carried.read(f"u8:{key + 0x65:#x}") == 1, "did not pick up the key")
+def check_pan_interactions(folder, samples):
+    jump, closed, pulling, opened, pan, ready = [
+        regress.Dump(folder / f"frame{frame}.bin") for frame in samples]
+    for name, start, end in (("jump", jump, closed), ("pan", pan, ready)):
+        require(start.read("player.item") == 42 and end.read("player.item") == 0,
+                f"missing or unfinished {name} tutorial")
+
+    def prop(dump, index, field="u8", offset=0x73):
+        require(dump.read("scene") == 41 and dump.read("u32:0x800DBEF0") > 10, "missing lever props")
+        addr = dump.read("u32:0x800DBEF4") + index * 160 + offset
+        return dump.read(f"{field}:{addr:#x}")
+
+    require([prop(d, 10) for d in (closed, pulling, opened)] == [0, 2, 4], "lever was not pulled")
+    for door, angle in ((8, 85), (9, -85)):
+        require(prop(closed, door) == 4 and prop(opened, door) == 3 and
+                abs(prop(opened, door, "f32", 4) - angle) < 0.1, f"door {door} did not open")
+
+
+def quick_pan(inputs, points):
+    # Walk across the lesson trigger, high jump onto the lever, then
+    # approach the opened door from outside. No placements in the key room.
+    points.extend([(500, 41, 760, 10, -2400), (735, 41, 2078, 1724, -2764),
+                   (990, 41, -48, 736, -5610)])
+    inputs.append(press(521, [0, 80], 31))
+    inputs.extend(press(t, "A") for t in range(565, 716, 17))
+    inputs.extend([press(763, "Z", 20), press(773, "A", 9), press(1074, [-60, 60], 60)])
+
+
+def walk_hungover(inputs):
+    walk = []
+
+    def aim(start, *targets):
+        for end, x, z in targets:
+            walk.append((start, end, x, z))
+            start = end + 1
+
+    # Follow the path around the hollow, talk to Birdy and use both pads.
+    aim(170, (390, 1710, 1080), (530, 1400, 490), (700, 700, 440), (785, 370, 555),
+        (890, 90, 885), (1010, 90, 1400), (1090, 330, 1550), (1210, 860, 1530), (1360, 898, 972))
+    aim(1460, (1690, 1739, 1308))
+    inputs.extend(press(t, "B") for t in (1365, 1385, 1405, 1425, 1445, 1695, 1715))
+
+    # Swim across, answer the lesson, climb the spiral and pull the lever.
+    aim(1760, (1830, 1598, 220), (1950, 1246, -1156), (2240, 650, -2670))
+    inputs.extend(press(t, "A") for t in range(2250, 2410, 17))
+    aim(2410, (2468, 295, -2887), (2523, -191, -3340), (2578, -542, -4186),
+        (2633, -306, -5075), (2688, 347, -5690), (2743, 1070, -5780),
+        (2798, 1968, -5557), (2853, 2595, -4961), (2908, 2445, -4184),
+        (2963, 2141, -3391), (3020, 2078, -2764), (3047, 2050, -2687))
+    inputs.append(press(3022, "Z", 23))
+    # Return downhill to the key room.
+    aim(3200, (3238, 2158, -2889), (3293, 2340, -3795), (3348, 2348, -4563),
+        (3403, 2313, -5164), (3458, 1809, -5591), (3513, 1209, -5752),
+        (3568, 478, -5688), (3623, -117, -5626), (3646, -363, -5917))
+    # Climb back to the bridge. A second A press holds the hover.
+    aim(4130, (4215, 960, -5790), (4270, 1968, -5557), (4337, 2595, -4961),
+        (4392, 2445, -4184), (4447, 2141, -3391), (4487, 2060, -2940), (4537, 1300, -2930))
+    jumps = [(1830, 4), (1845, 18), (1882, 4), (1895, 20), (2001, 6), (2012, 17),
+             (2452, 11), (2467, 48), (2519, 4), (2593, 4), (2685, 8), (2697, 40),
+             (2759, 4), (2877, 10), (2892, 27), (3032, 12), (3303, 10), (3320, 63),
+             (3419, 10), (3434, 57), (3536, 6), (3549, 47), (4178, 8), (4190, 40),
+             (4255, 4), (4361, 10), (4376, 27)]
+    inputs.extend(press(t, "A", duration) for t, duration in jumps)
+    # After the conversation the camera resets. Run across the bridge,
+    # high jump onto the ledge, hover to the switch and drop to the exit.
+    for start, end, x, y in (
+        (4551, 4576, -75, 27), (4616, 4629, -67, 43), (4629, 4646, -33, 72),
+        (4646, 4685, -10, 79), (4685, 4741, 4, 79), (4741, 4750, 37, 70),
+        (4750, 4774, 60, 51), (4774, 4799, 40, 69), (4799, 4817, 23, 76),
+        (4817, 4842, 4, 79), (4864, 4900, -46, 64), (4900, 4938, -24, 76),
+        (4938, 4948, 0, 79), (4948, 5002, 27, 75),
+    ):
+        inputs.append(press(start, [x, y], end - start))
+    inputs.extend([press(4578, "B", 3), press(4672, "Z", 22), press(4845, "B", 2)])
+    inputs.extend(press(t, "A", duration) for t, duration in
+                  [(4680, 13), (4706, 29), (4753, 8), (4773, 57), (4904, 7), (4928, 19)])
+    return walk
 
 
 def pan_handled(args, folder, entry, mode):
-    inputs = select(entry)
-    at = inputs[-1]["at"]
-    # Cross the training trigger, answer the jump tutorial and enter the room
-    # through the real doorway. Skip the climb between these two stops.
-    points = [(905, 41, 760, 10, -2400), (1140, 41, -240, 737, -5660)]
-    inputs.append(press(926, [0, 80], 31))
-    inputs.extend(press(t, "A") for t in range(970, 1121, 17))
-    inputs.append(press(1160, [0, 80], 28))
+    return hungover(args, folder, entry, mode, pan_only=True)
 
-    # Chase the key until the pan lesson. Intercept it with B and step
-    # towards it to pick it up. Carry it the last few steps to the door.
-    inputs.extend([press(1200, [65, -50], 270), press(1470, [-50, 65], 50)])
-    inputs.extend(press(t, "A") for t in (1510, 1530, 1550))
-    points.extend([(1610, 46, -563, 4, 570), (1770, 46, 537, 4, 549)])
-    inputs.extend([press(1610, "B"), press(1660, [80, 0], 21), press(1788, [0, 80], 57)])
 
-    end = 1920
-    dumps = [at - 2, 980, 1138, 1490, 1608, 1637, 1730]
-    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode, dumps, points)
+def hungover(args, folder, entry, mode, route="quick", pan_only=False):
+    long_route = route == "long"
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40)] + [press(52, "A", 3)]
+    if pan_only:
+        inputs.append(press(78, [0, -80], 3))
+    at = 98 if pan_only else 88
+    inputs.append(press(at, "A", 3))
+    points, walk = [], []
+    if long_route:
+        walk = walk_hungover(inputs)
+        key, end = 4050, 5110
+        samples = [2300, 2980, 3075, 3240, 3978, 4043]
+    else:
+        if not pan_only:
+            points.extend([(188, 41, 690, 45, 1493), (258, 41, 898, 51, 1020), (388, 41, 1739, 20, 1308)])
+            inputs.extend([press(213, [0, -80], 21), press(278, [0, 80], 17)])
+            inputs.extend(press(t, "B") for t in (313, 333, 353, 373, 413, 438))
+        quick_pan(inputs, points)
+        key, end = 1520, 1630 if pan_only else 1966
+        samples = [590, 733, 816, 968, 1448, 1513]
+        if not pan_only:
+            points.extend([(1641, 41, 1590, 1713, -2950), (1781, 41, -509, 2084, -4237),
+                           (1853, 41, -204, 1727, -2882)])
+            inputs.extend([press(1657, [80, 0], 28), press(1694, [-78, 18], 24),
+                           press(1722, "B"), press(1805, "B"), press(1875, [60, 60], 36)])
+
+    # Run the pan lesson before handing the stick to the moving-key pursuit.
+    start = key - 383
+    inputs.extend([press(start, [65, -50], 270), press(start + 270, [-50, 65], 50)])
+    inputs.extend(press(start + dt, "A") for dt in (310, 330, 350))
+    # Dumps use game frames. All six precede the variable-length pursuit.
+    delay = 0 if pan_only else (112 if mode == "skip" else 6208)
+    dumps = [t + delay for t in samples]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [at - 2, *dumps], points, key_at=key, walk=walk)
     path = check_entry(entry, folder, at, log, scenes)
-    require(log.count("[conker] teleport: scene ") == len(points), "missed a teleport")
-    check_pan_interactions(folder)
-    require([(c.scene, c.script) for c in cuts] == [(46, 1)], "missing or unexpected door cutscene")
-    require(cuts[0].skipped == (mode == "skip"), "wrong door cutscene skip behavior")
-    events = [e[1:] for e in trace(log, rows)["completed"] if e[0] > at]
-    require(events == [[41, 4], [46, 5], [46, 8]], f"unexpected Pan Handled events {events}")
-    # Both events can finish while Conker is still inside.
-    require(path == [29, 41, 46, 41], f"did not exit the key room correctly {path}")
-    require(math.dist(position(rows[-1]), (-207, 733, -5659)) < 25, "wrong exit position")
-    return dict(cutscenes=mode, scripts=1, skipped=int(cuts[0].skipped), frames=len(rows) + 1)
+    require(path == ([29, 41, 46, 41] if pan_only else [29, 41, 46, 41, 24, 6]), f"wrong route {path}")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    if not pan_only:
+        require(sum(c.end - c.start for c in cuts[:7]) == delay, "lesson timing changed")
+    check_pan_interactions(folder, dumps)
+    scripts = [(46, 1)]
+    events = [[41, 4], [46, 5], [46, 8]]
+    if not pan_only:
+        scripts = [(41, j) for j in range(1, 8)] + scripts + [(41, 12), (41, 11), (41, 10), (24, 22), (6, 27)]
+        events = [[41, j] for j in (0, 2, 3, 1)] + events + [[41, 6], [41, 7], [6, 192]]
+    require([(c.scene, c.script) for c in story_sequences(cuts, mode)] == scripts, "wrong script order")
+    require(all(c.skipped == (mode == "skip") for c in cuts), "wrong cutscene skips")
+    actual = [e[1:] for e in trace(log, rows)["completed"] if e[0] > at]
+    require(actual == events, f"unexpected events {actual}")
+    goal = (-207, 733, -5659) if pan_only else (2863, -2472, -4596)
+    require(math.dist(position(rows[-1]), goal) < 25, "wrong exit position")
+    if args.watch:
+        require("SDL audio output" in log and "RT64 renders" in log and "test speed x" not in log,
+                "expected RT64 at normal speed with SDL audio")
+        stats = re.findall(r"output queue min (\d+) ms, (\d+) underruns", log)
+        if stats:
+            print(f"Audio over {len(stats)} five-second intervals: "
+                  f"{sum(int(n) for _, n in stats)} underruns, "
+                  f"highest interval minimum queue {max(int(q) for q, _ in stats)} ms")
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
 
 
 def check_gargoyle_hit(folder, before, after):
@@ -804,6 +923,10 @@ def cases(entries):
     for name, (key, test) in SHORTCUTS.items():
         for mode in ("skip", "keep"):
             yield f"{name}-{mode}", "teleport", partial(test, entry=by_key[key], mode=mode)
+    for route in ("quick", "long"):
+        for mode in ("skip", "keep"):
+            yield f"hungover-{route}-{mode}", "story", partial(
+                hungover, entry=by_key["hungover-scaredy-birdy"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -817,7 +940,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -871,7 +994,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -885,12 +1008,21 @@ def main():
     parser.add_argument("--cutscenes", choices=("recorded", "skip", "keep"),
                         help="record or replay as played (default), request early skips, or watch in full. "
                              "Teleport shortcuts default to skip.")
+    parser.add_argument("--route", choices=("quick", "long"), help="Hungover travel (default quick)")
+    parser.add_argument("--watch", action="store_true", help="play Hungover visibly at 1x with audio")
     args = parser.parse_args()
+    continuous = args.selectors == ["hungover"] or (not args.selectors and bool(args.route or args.watch))
+    if args.watch or args.route or continuous:
+        if not continuous or args.record or args.replay:
+            parser.error("--route and --watch apply to the continuous hungover case")
+        args.selectors = [f"hungover-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
+        if args.watch and args.binary == regress.DEFAULT_BINARY:
+            args.binary = regress.ROOT / "build/rt64" / regress.DEFAULT_BINARY.name
     if args.cutscenes == "recorded":
         if not (args.record or args.replay):
             parser.error("--cutscenes recorded needs --record or --replay")
         args.cutscenes = None
-    if args.cutscenes and not (args.record or args.replay):
+    if args.cutscenes and not (args.record or args.replay or continuous):
         if len(args.selectors) != 1 or args.selectors[0] not in SHORTCUTS:
             parser.error("--cutscenes applies to a teleport shortcut, --record or --replay")
         args.selectors = [args.selectors[0] + "-" + args.cutscenes]
@@ -908,6 +1040,8 @@ def main():
     if args.list:
         goals = {e.key: f"scene {e.scene} | guide goal | {e.objective}" for e in entries}
         for name, group, _ in selected:
+            if group == "story" and name.startswith("hungover-"):
+                goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
             if group == "teleport":
                 key, _ = SHORTCUTS[name.rsplit("-", 1)[0]]
                 goals[name] = goals[key]

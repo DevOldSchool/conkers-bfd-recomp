@@ -24,37 +24,71 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 13)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 84)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 14)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 88)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
 
     def test_pan_handled_interactions(self):
-        key = runner.regress.ACTORS + runner.regress.ACTOR_SIZE
-        model, height, link = f"u8:{key + 4:#x}", f"f32:{key + 0x18:#x}", f"u8:{key + 0x65:#x}"
-        states = {
-            980: {"player.item": 42}, 1138: {"player.item": 0},
-            1490: {"player.item": 42}, 1608: {"player.item": 0},
-            1637: {"scene": 46, model: 140, height: 95.0, link: 0},
-            1730: {"scene": 46, model: 140, link: 1},
-        }
+        table = 0x80100000
+        states = {n: {"scene": 41, "u32:0x800DBEF0": 11, "u32:0x800DBEF4": table,
+                      "player.item": 42 if n in (1, 5) else 0} for n in range(1, 7)}
+        lever = f"u8:{table + 10 * 160 + 115:#x}"
+        for frame, value in [(2, 0), (3, 2), (4, 4)]:
+            states[frame][lever] = value
+        for door, angle in [(8, 85), (9, -85)]:
+            field = f"u8:{table + door * 160 + 115:#x}"
+            rotation = f"f32:{table + door * 160 + 4:#x}"
+            states[2][field], states[4][field], states[4][rotation] = 4, 3, angle
 
         def sample(path):
-            fields = states[int(path.stem[5:])]
-            return SimpleNamespace(read=fields.__getitem__)
+            return SimpleNamespace(read=states[int(path.stem[5:])].__getitem__)
 
         with patch.object(runner.regress, "Dump", side_effect=sample):
-            runner.check_pan_interactions(Path("test"))
-            for frame, field, value, error in [
-                (980, "player.item", 0, "missing jump"), (1138, "player.item", 42, "finish jump"),
-                (1490, "player.item", 0, "missing pan"), (1608, "player.item", 42, "finish pan"),
-                (1637, height, 0.0, "pan missed"), (1730, model, 0, "missing key"),
-                (1730, link, 0, "pick up"),
+            runner.check_pan_interactions(Path("test"), states)
+            for frame, name, value, error in [
+                (1, "player.item", 0, "jump"), (2, "player.item", 42, "jump"),
+                (5, "player.item", 0, "pan"), (6, "player.item", 42, "pan"),
+                (3, lever, 0, "lever"), (4, field, 4, "door"), (4, rotation, 0, "door"),
             ]:
-                with self.subTest(frame=frame, field=field), patch.dict(states[frame], {field: value}):
+                with self.subTest(frame=frame, field=name), patch.dict(states[frame], {name: value}):
                     with self.assertRaisesRegex(ValueError, error):
-                        runner.check_pan_interactions(Path("test"))
+                        runner.check_pan_interactions(Path("test"), states)
+
+    def test_key_requires_hit_and_pickup(self):
+        lines = [f"[conker] test key {name} at frame {t}" for t, name in
+                 enumerate(("swing", "hit", "picked up", "returned"), 100)]
+        lines[-1] += " after 90 inputs"
+        self.assertEqual(runner.key_inputs("\n".join(lines)), 90)
+        for index in range(len(lines)):
+            with self.assertRaises(ValueError):
+                runner.key_inputs("\n".join(lines[:index] + lines[index + 1:]))
+
+    def test_hungover_travel_and_cutscenes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                args = SimpleNamespace(watch=False)
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        runner.hungover(args, Path("test"), self.entries[0], mode, route)
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), 9 if route == "quick" else 0)
+                self.assertEqual(bool(play.call_args.kwargs["walk"]), route == "long")
+
+    def test_watch_uses_normal_speed_from_boot(self):
+        args = SimpleNamespace(watch=True, binary="game", rom="rom")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner.subprocess, "Popen") as start:
+            runner.launch(args, Path(tmp), "", 100, cutscenes="skip", key_at=90)
+            env = start.call_args.kwargs["env"]
+            self.assertEqual(env["CONKER_TEST_SPEED"], "1")
+            self.assertEqual(env["CONKER_AUDIO"], "1")
+            self.assertEqual(env["CONKER_DISPLAY"], "windowed")
+            self.assertEqual(env["CONKER_TEST_KEY_AT"], "90")
+            self.assertNotIn("CONKER_TEST_TELEPORTS", env)
+            with self.assertRaisesRegex(ValueError, "cannot teleport"):
+                runner.launch(args, Path(tmp), "", 100, walk=[(20, 30, 0, 0)],
+                              teleports=[(25, 41, 0, 0, 0)])
 
     def test_gargoyle_must_fall(self):
         actor = runner.regress.ACTORS + 3 * runner.regress.ACTOR_SIZE

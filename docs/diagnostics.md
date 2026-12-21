@@ -232,9 +232,16 @@ recompiled functions that called it.
   on offline fixed-step runs. In `skip` or `keep` mode, a replay must contain
   gameplay inputs only. The runner prepares that log. The input cursor and
   `CONKER_TEST_EXIT_AT` then count gameplay inputs while the frame log still
-  counts every game frame. The headless shortcut also supplies
+  counts every game frame. Offline quick routes can supply
   `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
   per line. Each placement must be in the current scene during play.
+  The continuous Hungover long route instead supplies `CONKER_TEST_WALK`
+  with inclusive first and last gameplay inputs and target x and z per line.
+  This steers the stick toward each target. `CONKER_TEST_KEY_AT` holds the
+  replay cursor at a specified input while ordinary stick and B inputs chase
+  the key. Subtract the logged pursuit length and cutscene lengths when
+  comparing game frames to replay inputs. These controls apply only to
+  offline fixed-step replays with cutscene skipping or keeping enabled.
 * `CONKER_FIXED_STEP=1` makes every frame step the game logic by the same
   amount, 2 retraces (1 with `CONKER_60FPS=1`), instead of the retraces the
   frame took, so what happens depends on the input and not on how fast the

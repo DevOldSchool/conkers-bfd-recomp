@@ -23,7 +23,10 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 13 checks |
+| `quick` | Default sample of 14 checks |
+| `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
+| `hungover --route long --watch` | Watch the same route with normal movement and audio |
+| `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
 | `teleport` | Meet Birdy and use both pads, skipping cutscenes as early as the game allows |
 | `teleport --cutscenes keep` | Same shortcut with all seven cutscenes playing in full |
 | `teleport-pan-handled` | Answer the tutorials, stun and collect the key, unlock the door and leave |
@@ -32,19 +35,47 @@ controller, debug reports or second machine are needed.
 | `teleport-gargoyle --cutscenes keep` | Same shortcut with all nine scripts playing in full |
 | `entry` | All 62 CHAPTERS selections, each from a new process |
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
-| `story` | Fresh New Game through Scaredy Birdy, then a separate ending through credits |
+| `story` | Four continuous Hungover runs, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 84 checks, including both modes of each shortcut |
+| `all` | All 88 checks, including both modes of each shortcut |
 
-The game runs muted at 30 fps with fixed steps. Offline runs request 16x
+Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
 `--jobs` counts cases, so three simultaneous online cases use six processes.
 Every process gets an empty working profile. The runner discards saves,
 memory dumps, keys and copied ROMs. It keeps a JSON result list and a Markdown
 summary in a new directory under `build/playthrough/` and returns a nonzero
 status on failure. Failed cases keep diagnostic logs there. Keep those private.
+
+## Continuous Hungover route
+
+```sh
+python3 tools/playthrough.py hungover --route quick --watch
+python3 tools/playthrough.py hungover --route long --watch --cutscenes keep
+```
+
+Travel and cutscenes are independent. The defaults are `--route quick` and
+`--cutscenes skip`. Quick uses nine same-scene teleports between interactions.
+Long steers the stick toward landmarks relative to the camera, swims, climbs,
+jumps and hovers without test teleports. The game still moves Conker during
+its own scripted sequences. Both runs select the first row once and require
+the ordered scene path 41 → 46 → 41 → 24 → 6 after leaving the menu.
+
+Both check the two pads, lessons, lever and doors, moving key, Gargoyle
+conversation and pan strike, switch, and Windy entrance. The key can move
+differently between runs. The runner follows its live position, presses B
+and requires an unlinked rise after a swing, attachment to Conker, and the
+return from the key room. It allows up to 900 gameplay inputs for this.
+The route uses US fixed-step timings. A changed script duration or camera
+can require updating the landmarks, input timing or memory samples.
+
+`--watch` uses the standalone RT64 executable under `build/rt64` unless
+`--binary` supplies another path. It opens one window and requests normal
+speed with SDL audio from boot. Accelerating a fixed-step menu can produce
+sound faster than the device plays it. Use `--keep` to inspect the five-second
+audio queue statistics in `run.log`. These cannot verify perceived sync.
 
 ## What a pass means
 
@@ -59,7 +90,7 @@ status on failure. Failed cases keep diagnostic logs there. Keep those private.
   catch a blocked path between the stops. The full walking route remains
   in `opening`.
 * **Pan Handled shortcut** starts at the second Hungover row. It skips
-  the climb and uses the normal entrance to the key room (scene 46).
+  the climb, pulls the lever and checks both door panels open before using the normal entrance to the key room (scene 46).
   The two interactive tutorials need A presses even with early skips.
   The test checks the player state seen during each lesson and after the
   responses. It uses B to hit the moving key, checks that the key leaves
@@ -150,7 +181,7 @@ still reaches the recorded point.
 
 ### Cutscene timing
 
-Use `--cutscenes` with `--record`, `--replay` or any one teleport shortcut.
+Use `--cutscenes` with `hungover`, `--record`, `--replay` or any one teleport shortcut.
 Rebuild the standalone RT64 and headless binaries after updating the runner.
 
 | Mode | Recording | Replay |
