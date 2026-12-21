@@ -553,7 +553,8 @@ def story_sequences(cuts, mode=None):
     # the whole sequence early. Otherwise every follow-up must start on
     # the same input frame as the previous script ends, with no gameplay.
     followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,),
-                 (12, 4): (7, 5), (12, 1): (2, 8, 6), (1, 2): (3,), (1, 4): (5,)}
+                 (12, 4): (7, 5), (12, 1): (2, 8, 6), (1, 2): (3,), (1, 4): (5,),
+                 (12, 11): (12,), (12, 16): (17,)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -626,9 +627,9 @@ def record(args, image):
         env = environment(folder)
         mode = args.cutscenes or "trace"
         env.update(CONKER_FRAME_INPUT_LOG=str(target / "pad.log"), CONKER_DISPLAY="windowed",
-                   CONKER_TEST_CUTSCENES=mode)
+                   CONKER_TEST_CUTSCENES=mode, CONKER_AUDIO="1", CONKER_AUDIO_STATS="1")
         if source:
-            env.update(CONKER_TEST_CONTINUE="1", CONKER_FRAME_INPUT_REPLAY=str(prefix), CONKER_AUDIO="1")
+            env.update(CONKER_TEST_CONTINUE="1", CONKER_FRAME_INPUT_REPLAY=str(prefix))
             print(f"Replaying {length} frames before live input. The new take includes both parts.", flush=True)
         print("Play the route, then close the game normally. The test profile is disposable.", flush=True)
         with (folder / "run.log").open("w") as log:
@@ -1166,6 +1167,145 @@ def mad_pitchfork(args, folder, entry, mode, route):
                 frames=len(rows) + 1, teleports=len(points))
 
 
+def sunny_walk(inputs):
+    walk = []
+
+    def leg(start, *goals):
+        for end, x, z in goals:
+            walk.append((start, end, x, z))
+            start = end + 1
+
+    def high(t):
+        inputs.extend([press(t, "Z", 18), press(t + 6, "A", 11), press(t + 26, "A", 30)])
+
+    # Meet King Bee, talk to the sunflower, then pick up the first swarm.
+    leg(295, (374, 330, -4660), (455, -700, -4170), (548, -2110, -3850), (629, -3130, -3080),
+        (705, -3460, -1980), (787, -2980, -920), (867, -1810, -310), (950, -1070, 280))
+    leg(971, (1105, -2480, -475), (1154, -2920, -965), (1204, -3420, -1370),
+        (1276, -3460, -2290), (1370, -2810, -3330))
+    leg(1390, (1470, -3460, -2150), (1540, -3300, -1160), (1630, -2490, -728), (1690, -1680, -774))
+    inputs.extend(press(t, "A", 6) for t in (340, 400, 895, 993, 1030))
+    inputs.extend(press(t, "A", 7) for t in (1090, 1335, 1530))
+
+    # Climb to the second swarm and slam the switch from the upper ledge.
+    leg(1730, (1790, -1940, 85), (1900, -570, 1000), (1980, 500, 1590), (2070, 1140, 2120),
+        (2140, 1450, 2280), (2200, 1720, 2450), (2290, 2170, 3110), (2440, 2710, 3600),
+        (2510, 3230, 3780), (2590, 3630, 3660), (2655, 4160, 3100), (2760, 4155, 1925))
+    leg(2790, (2850, 4155, 1925))
+    leg(2880, (2944, 4295, 2425))
+    for t in (1980, 2070, 2140, 2500, 2770):
+        high(t)
+    inputs.extend([press(1743, "A", 8), press(1820, "A", 10), press(2318, "A", 8),
+                   press(2590, "A", 10), press(2914, "A", 12), press(2930, "B", 4)])
+
+    # Cross the water clear of the boxes and high jump for the stream swarm.
+    leg(3010, (3120, 2800, 2400), (3195, 2430, 1430), (3275, 1590, 530), (3400, 1900, -940),
+        (3490, 1900, -2390), (3610, 1740, -3860), (3760, 1380, -4810))
+    for t in (3130, 3200, 3340, 3430, 3530, 3620):
+        inputs.extend([press(t, "A", 11), press(t + 20, "A", 53)])
+    high(3790)
+
+    # Return to the barn via the outside bank and jump onto the boxes.
+    leg(3870, (4000, 1010, -3430), (4075, 845, -2950), (4175, -320, -2530), (4250, -255, -1920))
+    for t in (3890, 3980, 4040, 4120):
+        inputs.extend([press(t, "A", 10), press(t + 20, "A", 44)])
+    leg(4268, (4325, 50, -1531))
+    leg(4358, (4410, 386, -1530))
+    high(4255)
+    high(4340)
+    # A running jump and a short hover land on the sloping platform.
+    leg(4430, (4492, 386, -1490), (4535, 386, -1695))
+    inputs.extend([press(4445, "A", 9), press(4461, "A", 25)])
+    leg(4545, (4615, 322, -940), (4750, 125, -918))
+    for t in (4530, 4590, 4650):
+        high(t)
+    leg(4770, (4825, 328, -820), (4950, 663, -1419))
+    high(4750)
+    inputs.append(press(4809, "A", 9))
+    # Delay the hover until the high jump clears the lip below the rope.
+    leg(4970, (5025, 950, -1410), (5080, 910, -1020), (5170, 881, -506))
+    inputs.extend([press(4950, "Z", 18), press(4956, "A", 11), press(4983, "A", 28),
+                   press(5160, "A", 9), press(5171, [0, 80], 280)])
+
+    # Clear the water tank, hover back and climb down the rope.
+    leg(5484, (5545, 470, -1120), (5620, 536, -1640))
+    leg(5630, (5699, 815, -616), (5765, 868, -513))
+    inputs.extend([press(5508, "A", 10), press(5527, "A", 51),
+                   press(5640, "A", 11), press(5660, "A", 61),
+                   press(5860, [0, -80], 340)])
+    leg(6210, (6270, 678, -900), (6360, -654, -728))
+    inputs.extend([press(6223, "A", 12), press(6247, "A", 55), press(6303, "A", 9)])
+
+    # Hover over the enemy, then stay on the outside of the bend by the water.
+    leg(6410, (6523, -1547, -616))
+    leg(6525, (6618, -2480, -475), (6667, -2920, -965), (6717, -3420, -1370),
+        (6789, -3460, -2290), (6883, -2810, -3330))
+    inputs.extend([press(6418, "A", 12), press(6448, "A", 68), press(6529, "A", 10),
+                   press(6549, "A", 36), press(6602, "A", 7), press(6646, "A", 7), press(6849, "A", 7)])
+    return walk, 6786, 7100
+
+
+def check_sunny_cash(before, following, after):
+    # Type 58 effects point at Conker's position while the bees follow him.
+    node = following.read("u32:0x800DCF38")
+    seen, swarms = set(), set()
+    while node:
+        require(0x80000000 <= node < 0x80800000 - 0x38 and node not in seen and len(seen) < 32,
+                "invalid bee swarm list")
+        seen.add(node)
+        if (following.read(f"u16:{node + 0x14:#x}") == 0x8000 and
+                following.read(f"u32:{node + 0x10:#x}") == regress.ACTORS + 0x14):
+            swarms.add(following.read(f"u8:{node + 0x34:#x}"))
+        node = following.read(f"u32:{node + 8:#x}")
+    require(swarms == {1, 2, 3, 4, 5}, f"missing tickling bees, following swarms {sorted(swarms)}")
+    cash = [dump.read("u32:0x800D2148") for dump in (before, following, after)]
+    require(cash[1] == cash[0] + 100 and cash[2] == cash[1] + 100, f"missing Sunny Days cash stack {cash}")
+
+
+def sunny_days(args, folder, entry, mode, route):
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78, 98, 118)]
+    inputs.extend([press(52, "A", 3), press(138, [0, -80], 3), press(158, [0, -80], 3), press(178, "A", 3)])
+    if route == "quick":
+        points = [(t, 12, x, y, z) for t, x, y, z in (
+            (370, -1740, 40, -365), (520, -3250, -43, -2540), (660, -2490, 0, -730),
+            (800, 3440, 835, 3670), (880, 4155, 555, 1925), (1060, 1380, -406, -4800),
+            (1180, 530, 3320, -1475), (1280, 881, 2010, -506), (1310, -475, 1130, -681),
+            (1490, -1590, 18, -600), (1530, -3300, -94, -2600))]
+        walk = [(385, 480, -1070, 250), (536, 625, -2827, -3347), (675, 770, -1700, -785),
+                (898, 962, 4295, 2425), (1190, 1240, 536, -1660), (1324, 1420, -795, -728),
+                (1550, 1640, -2860, -3400)]
+        inputs.extend([press(423, "A", 5), press(570, "A", 4), press(707, "A", 4),
+                       press(925, "A", 12), press(941, "B", 3), press(1090, "Z", 18),
+                       press(1098, "A", 12), press(1281, [0, -80], 27)])
+        following, jump = 1460, 1900
+    else:
+        points = []
+        walk, following, jump = sunny_walk(inputs)
+
+    # High jump onto the sunflower, time two bounces, then hover to the last stack.
+    walk.extend([(jump - 90, jump - 30, -2729, -3300), (jump + 16, jump + 53, -2755, -3306),
+                 (jump + 126, jump + 245, -3440, -3760)])
+    inputs.extend([press(jump, "Z", 12), press(jump + 3, "A", 9), press(jump + 61, "A", 41),
+                   press(jump + 134, "A", 18), press(jump + 160, "A", 49)])
+    end = jump + 310
+    # Dumps use physical frames, including the conversations up to each pickup.
+    samples = [365, following + (64 if mode == "skip" else 5323), end + (96 if mode == "skip" else 7295) - 25]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [176, *samples], points, walk=walk)
+    require(check_entry(entry, folder, 178, log, scenes) == [29, 12], "left the farmyard")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == [(12, i) for i in (11, 13, 14, 19, 16, 21)] and
+            all(c.skipped == (mode == "skip") for c in sequences), "wrong Sunny Days scripts")
+    events = trace(log, rows)["completed"]
+    require([e[1:] for e in events] == [[12, i] for i in (54, 50, 52, 55, 57)],
+            f"missing Sunny Days progress or last cash stack {events}")
+    check_sunny_cash(*(regress.Dump(folder / f"frame{t}.bin") for t in samples))
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
 def check_gargoyle_hit(folder, before, after):
     actor = regress.ACTORS + 3 * regress.ACTOR_SIZE
 
@@ -1233,6 +1373,8 @@ def cases(entries):
                 marvin, entry=by_key["barn-boys-marvin"], mode=mode, route=route)
             yield f"mad-pitchfork-{route}-{mode}", "story", partial(
                 mad_pitchfork, entry=by_key["barn-boys-mad-pitchfork"], mode=mode, route=route)
+            yield f"sunny-days-{route}-{mode}", "story", partial(
+                sunny_days, entry=by_key["barn-boys-sunny-days"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -1246,7 +1388,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip", "marvin-quick-skip", "mad-pitchfork-quick-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip", "marvin-quick-skip", "mad-pitchfork-quick-skip", "sunny-days-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -1300,7 +1442,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork, sunny-days, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1320,10 +1462,10 @@ def main():
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
-    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"], ["marvin"], ["mad-pitchfork"]) or (not args.selectors and bool(args.route or args.watch))
+    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"], ["marvin"], ["mad-pitchfork"], ["sunny-days"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
-            parser.error("--route and --watch apply to hungover, mrs-bee, dung-beetles, marvin or mad-pitchfork")
+            parser.error("--route and --watch apply to hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork or sunny-days")
         name = args.selectors[0] if args.selectors else "hungover"
         args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
@@ -1356,6 +1498,8 @@ def main():
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
             if name.startswith("dung-beetles-"):
                 goals[name] = "Return the hive, defeat the beetles and enter Barn Boys"
+            if name.startswith("sunny-days-"):
+                goals[name] = "Lead all five swarms to the sunflower and collect both cash stacks"
             if name.startswith("mad-pitchfork-"):
                 goals[name] = "Dodge Frankie, clear eight hay enemies and make the follow-up jump"
             if name.startswith("marvin-"):

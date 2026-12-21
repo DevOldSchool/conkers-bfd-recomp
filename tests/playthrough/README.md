@@ -23,7 +23,7 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 18 checks |
+| `quick` | Default sample of 19 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -40,11 +40,12 @@ controller, debug reports or second machine are needed.
 | `spooky` or `spooky-mr-barrel` | One chapter or one specific selection |
 | `marvin --route long --cutscenes keep --watch` | Walk to the gate and feed Marvin three times |
 | `mad-pitchfork --route long --watch` | Lure Frankie into the hay, then make the high jump |
-| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin and Mad Pitchfork, New Game through Scaredy Birdy and a separate ending through credits |
+| `sunny-days --route long --watch` | Gather the five swarms and collect both cash stacks |
+| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin, Mad Pitchfork and Sunny Days, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 104 checks, including both modes of each shortcut |
+| `all` | All 108 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -114,6 +115,13 @@ nearest remaining hay enemy and jump on Frankie's thrust animation.
 The check requires eight enemies cleared, victory (event 60), the high
 jump follow-up (event 49) and the landing. Use
 `mad-pitchfork-quick mad-pitchfork-long --jobs 4` for both cutscene modes.
+
+`sunny-days` starts at Barn Boys → Sunny Days. Quick shortens the travel
+between interactions. Long navigates the farmyard and climbs the tower
+without placements. The runner checks that all five different swarms
+target Conker before delivery and requires two separate $100 increases.
+Both routes bounce on the sunflower and hover to the last stack. The test
+ends only after event 57 and the second payment.
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
@@ -215,7 +223,7 @@ continue until the next checkpoint, then close the game normally after
 control returns. Play at your usual pace. You can skip manually or let
 the game handle it. Avoid unnecessary waits during gameplay because those
 inputs are preserved. Omit
-`--unlocked` for a continuous run from an empty save. Recording is muted,
+`--unlocked` for a continuous run from an empty save. Recording plays audio,
 skips the boot logos and uses a disposable profile. Leave settings unchanged.
 Record offline with one controller and the same build options throughout.
 Use the executable outside a macOS app bundle so the game keeps the test

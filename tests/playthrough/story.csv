@@ -21,7 +21,7 @@ route,chapter,name,page,scene,event,status,objective,probe,exits
 26,Bats Tower,BULLFISH'S REVENGE,73,7,72,3,Escape the bullfish and collect the money,skip,
 5,Barn Boys,MARVIN,45,12,45,1,Feed Marvin,walk,
 6,Barn Boys,MAD PITCHFORK,60,1,60,1,Survive the pitchfork fight,skip,
-7,Barn Boys,SUNNY DAYS,54,12,54,1,Bring the tickling bees to the sunflower,walk,
+7,Barn Boys,SUNNY DAYS,54,12,54,1,Bring the tickling bees to the sunflower and collect the last cash stack,walk,
 8,Barn Boys,BARRY + CO,61,1,63,1,Clear the bats and free Frankie,walk,
 9,Barn Boys,BUFF YOU,65,1,65,1,Ride Frankie against the haystack,walk,
 10,Barn Boys,HAYBOT WARS,67,16,67,1,Defeat the Haybot,skip,

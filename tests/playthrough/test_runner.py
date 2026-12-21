@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 18)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 104)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 19)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 108)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,42 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_sunny_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                case, = runner.choose(self.entries, [f"sunny-days-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), 11 if route == "quick" else 0)
+                walk = play.call_args.kwargs["walk"]
+                self.assertTrue(all(a[1] < b[0] for a, b in zip(walk, walk[1:])))
+
+    def test_sunny_requires_five_followers_and_both_payments(self):
+        cash = "u32:0x800D2148"
+        first = 0x80100000
+        memory = {cash: 300, "u32:0x800DCF38": first}
+        for j in range(5):
+            addr = first + j * 64
+            memory.update({f"u32:{addr + 8:#x}": addr + 64 if j < 4 else 0,
+                           f"u32:{addr + 16:#x}": runner.regress.ACTORS + 20,
+                           f"u16:{addr + 20:#x}": 0x8000, f"u8:{addr + 52:#x}": j + 1})
+
+        def check(changes, total=400):
+            before = SimpleNamespace(read={cash: 200}.__getitem__)
+            following = SimpleNamespace(read={**memory, **changes}.__getitem__)
+            after = SimpleNamespace(read={cash: total}.__getitem__)
+            runner.check_sunny_cash(before, following, after)
+
+        check({})
+        for bad in ({cash: 200}, {"u32:0x80100008": first}, {"u8:0x80100034": 2},
+                    {"u32:0x80100010": 0}, {"u16:0x80100014": 0}):
+            with self.assertRaises(ValueError):
+                check(bad)
+        with self.assertRaises(ValueError):
+            check({}, 300)
 
     def test_pitchfork_routes(self):
         for route in ("quick", "long"):
