@@ -1141,6 +1141,56 @@ void test_barry(uint8_t* rdram, uint32_t input, Port& pad) {
     if (last && input - last < 5) pad.buttons |= conker::input::kZ;
 }
 
+// Buff You. Hold the replay cursor until the barn floor gives way.
+// Conker's actor link is one-based. Losing it means we must mount again.
+bool test_buff(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_BUFF_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input != start) return false;
+    static unsigned steps = 0, jump = 0, attack = 0, strikes = 0;
+    const int scene = MEM_W(0, kseg0(0x800BE9F0));
+    if (scene == 16) {
+        std::printf("[conker] test Buff You reached Haybot at frame %u after %u inputs and %u mounted attacks\n",
+                    frame, steps, strikes);
+        return false;
+    }
+    auto actor = [](unsigned slot) { return kseg0(0x800CC2D0u + slot * 0x32C); };
+    if (scene != 1 || !test_story_playing(rdram) || steps >= 3600 ||
+        MEM_BU(4, actor(3)) != 69 || MEM_BU(4, actor(5)) != 12) {
+        std::fprintf(stderr, "[conker] test Buff You failed at frame %u after %u inputs\n", frame, steps);
+        std::_Exit(1);
+    }
+    ++steps;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || !player.has_view) return true;
+    const bool riding = MEM_BU(0x65, actor(0)) == 6;
+    const auto target = actor(riding ? 3 : 5);
+    auto coord = [&](int offset) {
+        uint32_t bits = MEM_W(offset, target);
+        float v;
+        std::memcpy(&v, &bits, sizeof(v));
+        return v;
+    };
+    const float dx = coord(0x14) - player.x, dz = coord(0x1C) - player.z;
+    const float d = std::hypot(dx, dz);
+    const float angle = player.camera_yaw * (3.14159265f / 180.0f);
+    if (d > (riding ? 50 : 40) && std::isfinite(d) && std::isfinite(angle)) {
+        pad.stick_x = std::lround(80 * (-dx * std::cos(angle) + dz * std::sin(angle)) / d);
+        pad.stick_y = std::lround(80 * (dx * std::sin(angle) + dz * std::cos(angle)) / d);
+    }
+    if (riding) {
+        if (d < 350 && (!attack || steps - attack >= 12)) {
+            attack = steps;
+            ++strikes;
+        }
+        if (attack && steps - attack < 4) pad.buttons |= conker::input::kB;
+    } else {
+        if (d < 150 && (!jump || steps - jump >= 38)) jump = steps;
+        if (jump && steps - jump < 5) pad.buttons |= conker::input::kA;
+    }
+    return true;
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1439,7 +1489,8 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
             if (adjust) {
                 if (test_key(rdram, input, frame, record.ports[0]) ||
                     test_marvin(rdram, input, frame, record.ports[0]) ||
-                    test_pitchfork(rdram, input, frame, record.ports[0])) --gameplay;
+                    test_pitchfork(rdram, input, frame, record.ports[0]) ||
+                    test_buff(rdram, input, frame, record.ports[0])) --gameplay;
                 else {
                     test_walk(rdram, input, record.ports[0]);
                     test_beetles(rdram, input, record.ports[0]);

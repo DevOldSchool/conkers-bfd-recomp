@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 20)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 112)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 21)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 116)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,35 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_buff_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                case, = runner.choose(self.entries, [f"buff-you-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                points = play.call_args.args[7]
+                start = play.call_args.kwargs["buff_at"]
+                self.assertEqual([(t, scene) for t, scene, *_ in points], [(start, 1)] if route == "quick" else [])
+
+    def test_buff_requires_mounted_attacks_and_one_transition(self):
+        log = "[conker] test Buff You reached Haybot at frame 1210 after 810 inputs and 21 mounted attacks"
+        self.assertEqual(runner.buff_inputs(log), 810)
+        for bad in ("", log + log, log.replace("21 mounted", "0 mounted"), log.replace("810", "1211")):
+            with self.assertRaises(ValueError):
+                runner.buff_inputs(bad)
+
+    def test_buff_full_transition(self):
+        cut = runner.Cutscene
+        cuts = [cut(10, 20, 1, 10, False), cut(20, 30, 1, 11, False),
+                cut(30, 40, 16, 1, False), cut(40, 50, 16, 2, False)]
+        self.assertEqual(runner.story_sequences(cuts, "keep"),
+                         [cut(10, 30, 1, 10, False), cut(30, 50, 16, 1, False)])
+        for missing in (1, 3):
+            with self.assertRaises(ValueError):
+                runner.story_sequences(cuts[:missing] + cuts[missing + 1:], "keep")
 
     def test_barry_routes(self):
         for route in ("quick", "long"):

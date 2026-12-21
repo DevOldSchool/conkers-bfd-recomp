@@ -254,6 +254,10 @@ recompiled functions that called it.
   `CONKER_TEST_BARRY_AT` specifies the slingshot equip input in the barn.
   Before that input, bat dives trigger B presses. After it, camera feedback
   guides the stick and Z presses for up to 640 inputs while Frankie hangs.
+  `CONKER_TEST_BUFF_AT` holds the replay cursor for up to 3,600 gameplay
+  inputs while Conker mounts Frankie and fights the giant haystack.
+  The runner checks the number of mounted attacks and resumes the replay
+  after the transition to Haybot Wars.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

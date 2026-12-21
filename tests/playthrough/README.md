@@ -23,7 +23,7 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 20 checks |
+| `quick` | Default sample of 21 checks |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -42,11 +42,12 @@ controller, debug reports or second machine are needed.
 | `mad-pitchfork --route long --watch` | Lure Frankie into the hay, then make the high jump |
 | `sunny-days --route long --watch` | Gather the five swarms and collect both cash stacks |
 | `barry-co --route long --watch` | Cross the beams, defeat three bats and free Frankie |
-| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin, Mad Pitchfork, Sunny Days and Barry + Co, New Game through Scaredy Birdy and a separate ending through credits |
+| `buff-you --route long --watch` | Mount Frankie, fight the giant haystack and enter Haybot Wars |
+| `story` | Four runs each of Hungover, Mrs Bee, the dung beetles, Marvin, Mad Pitchfork, Sunny Days, Barry + Co and Buff You, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 112 checks, including both modes of each shortcut |
+| `all` | All 116 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -130,6 +131,14 @@ from each bat’s dive, aim at the rope and drop down to Frankie. The test
 checks the three bats disappear, the slingshot is equipped, events 62–64
 complete and Frankie reaches the floor. Run both cutscene modes with
 `python3 tools/playthrough.py barry-co-quick barry-co-long --jobs 4`.
+
+`buff-you` starts at Barn Boys → Buff You. Quick moves Conker closer to
+Frankie once. Long walks from the chapter spawn. Both jump onto Frankie,
+chase the giant haystack and attack with B. If Conker gets knocked off,
+he returns to Frankie and jumps back on. The test requires mounted attacks,
+the floor collapse, event 67 and the starting position in Haybot Wars.
+Run all four variants with
+`python3 tools/playthrough.py buff-you-quick buff-you-long --jobs 4`.
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
