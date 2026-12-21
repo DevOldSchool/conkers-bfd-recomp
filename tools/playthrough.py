@@ -80,7 +80,7 @@ def environment(folder):
 
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
-           cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None):
+           cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
@@ -88,6 +88,8 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
     if getattr(args, "watch", False):
         env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
                    CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if barry_at:
+        env["CONKER_TEST_BARRY_AT"] = str(barry_at)
     if pitchfork_at:
         env["CONKER_TEST_PITCHFORK_AT"] = str(pitchfork_at)
     if marvin_at:
@@ -554,7 +556,7 @@ def story_sequences(cuts, mode=None):
     # the same input frame as the previous script ends, with no gameplay.
     followups = {(41, 11): (9,), (24, 22): (8, 9, 10), (6, 8): (3, 1), (6, 21): (22,), (24, 21): (12,),
                  (12, 4): (7, 5), (12, 1): (2, 8, 6), (1, 2): (3,), (1, 4): (5,),
-                 (12, 11): (12,), (12, 16): (17,)}
+                 (12, 11): (12,), (12, 16): (17,), (1, 15): (16,)}
     sequences = []
     pending = iter(cuts)
     for first in pending:
@@ -673,7 +675,7 @@ def input_length(path):
     return count
 
 
-def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None):
+def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
@@ -682,7 +684,7 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     timeout = 900 if getattr(args, "watch", False) else (300 if timed else 90)
     with running(args, folder, pad, end, dumps, cutscenes=mode,
                  teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at, marvin_at=marvin_at,
-                 pitchfork_at=pitchfork_at) as proc:
+                 pitchfork_at=pitchfork_at, barry_at=barry_at) as proc:
         log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
@@ -1262,6 +1264,58 @@ def check_sunny_cash(before, following, after):
     require(cash[1] == cash[0] + 100 and cash[2] == cash[1] + 100, f"missing Sunny Days cash stack {cash}")
 
 
+def check_barry(before, aiming, after):
+    def model(dump, slot):
+        return dump.read(f"u8:{regress.ACTORS + slot * regress.ACTOR_SIZE + 4:#x}")
+
+    for slot in (8, 9, 10):
+        require(model(before, slot) == 80 and model(aiming, slot) == 255, f"bat {slot} not cleared")
+    require(aiming.read("player.item") == 10, "slingshot not equipped")
+    height = f"f32:{regress.ACTORS + 3 * regress.ACTOR_SIZE + 24:#x}"
+    require(model(aiming, 3) == 55 and aiming.read(height) > 1700 and
+            model(after, 3) == 12 and abs(after.read(height) - 44) < 10, "Frankie not freed")
+
+
+def barry_co(args, folder, entry, mode, route):
+    inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78, 98, 118)]
+    inputs.append(press(52, "A", 3))
+    inputs.extend(press(t, [0, -80], 3) for t in (138, 158, 178))
+    inputs.append(press(198, "A", 3))
+    if route == "quick":
+        points = [(300, 1, -705, 1105, -997), (570, 1, -30, 1105, -997),
+                  (840, 1, 650, 1105, -997), (1120, 1, 1153, 1105, -1818)]
+        walk, equip = [], 1180
+    else:
+        points = []
+        # The full intro changes the third bat's dive and the approach to the gap.
+        turn = 1420 if mode == "skip" else 1645
+        landing, target = (90, -1770) if mode == "skip" else (98, -1820)
+        walk = [(292, 410, -725, -1002), (550, 785, -55, -1000), (850, 1024, 900, -1000),
+                (1210, turn - 10, 1150, -1002), (turn, turn + landing, 1153, target)]
+        inputs.extend([press(turn + 8, "A", 7), press(turn + 20, "A", 30)])
+        equip = turn + 130
+    inputs.extend([press(equip, "B", 4), press(equip + 650, "B", 4),
+                   press(equip + 721, "A", 5), press(equip + 751, "A", 25)])
+    walk.extend([(equip + 702, equip + 741, 1035, -2420), (equip + 760, equip + 884, 1178, -2301)])
+    end = equip + 920
+    intro, total = (16, 48) if mode == "skip" else (410, 3113)
+    samples = [300 + intro, equip + 200 + intro, end + total - 25]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, mode,
+                                         [196, *samples], points, walk=walk, barry_at=equip)
+    require(check_entry(entry, folder, 198, log, scenes) == [29, 1], "left the barn")
+    require(log.count("[conker] teleport: scene ") == len(points), "wrong teleport count")
+    sequences = story_sequences(cuts, mode)
+    require([(c.scene, c.script) for c in sequences] == [(1, i) for i in (13, 12, 15)] and
+            all(c.skipped == (mode == "skip") for c in sequences), "wrong Barry + Co scripts")
+    events = trace(log, rows)["completed"]
+    require([e[1:] for e in events] == [[1, i] for i in (62, 63, 64)], f"missing Barry + Co progress {events}")
+    check_barry(*(regress.Dump(folder / f"frame{t}.bin") for t in samples))
+    require(math.dist(position(rows[-1]), (1246, 104, -2225)) < 35, "missed Frankie after the drop")
+    check_watch(args, log)
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts),
+                frames=len(rows) + 1, teleports=len(points))
+
+
 def sunny_days(args, folder, entry, mode, route):
     inputs = [press(t, [80, 0], 3) for t in (16, 28, 40, 78, 98, 118)]
     inputs.extend([press(52, "A", 3), press(138, [0, -80], 3), press(158, [0, -80], 3), press(178, "A", 3)])
@@ -1375,6 +1429,8 @@ def cases(entries):
                 mad_pitchfork, entry=by_key["barn-boys-mad-pitchfork"], mode=mode, route=route)
             yield f"sunny-days-{route}-{mode}", "story", partial(
                 sunny_days, entry=by_key["barn-boys-sunny-days"], mode=mode, route=route)
+            yield f"barry-co-{route}-{mode}", "story", partial(
+                barry_co, entry=by_key["barn-boys-barry-co"], mode=mode, route=route)
     yield "opening", "story", opening
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
@@ -1388,7 +1444,7 @@ def choose(entries, selectors):
     available = list(cases(entries))
     names = {name for name, _, _ in available}
     groups = {group for _, group, _ in available}
-    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip", "marvin-quick-skip", "mad-pitchfork-quick-skip", "sunny-days-quick-skip"}
+    quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch", "hungover-quick-skip", "mrs-bee-quick-skip", "dung-beetles-quick-skip", "marvin-quick-skip", "mad-pitchfork-quick-skip", "sunny-days-quick-skip", "barry-co-quick-skip"}
     quick.update(name + "-skip" for name in SHORTCUTS)
     chosen = set()
     for selector in selectors:
@@ -1442,7 +1498,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork, sunny-days, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork, sunny-days, barry-co, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1462,10 +1518,10 @@ def main():
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
-    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"], ["marvin"], ["mad-pitchfork"], ["sunny-days"]) or (not args.selectors and bool(args.route or args.watch))
+    continuous = args.selectors in (["hungover"], ["mrs-bee"], ["dung-beetles"], ["marvin"], ["mad-pitchfork"], ["sunny-days"], ["barry-co"]) or (not args.selectors and bool(args.route or args.watch))
     if args.watch or args.route or continuous:
         if not continuous or args.record or args.replay:
-            parser.error("--route and --watch apply to hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork or sunny-days")
+            parser.error("--route and --watch apply to hungover, mrs-bee, dung-beetles, marvin, mad-pitchfork, sunny-days or barry-co")
         name = args.selectors[0] if args.selectors else "hungover"
         args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
@@ -1498,6 +1554,8 @@ def main():
                 goals[name] = "Scaredy Birdy through Pan Handled and Gargoyle to Windy"
             if name.startswith("dung-beetles-"):
                 goals[name] = "Return the hive, defeat the beetles and enter Barn Boys"
+            if name.startswith("barry-co-"):
+                goals[name] = "Clear three bats, shoot the rope and reach Frankie"
             if name.startswith("sunny-days-"):
                 goals[name] = "Lead all five swarms to the sunflower and collect both cash stacks"
             if name.startswith("mad-pitchfork-"):

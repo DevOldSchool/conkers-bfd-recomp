@@ -251,6 +251,9 @@ recompiled functions that called it.
   `CONKER_TEST_PITCHFORK_AT` holds the cursor during the barn fight
   for at most 3,500 additional inputs. The log reports the remaining hay
   count, jumps and duration. The follow-up uses the regular replay cursor.
+  `CONKER_TEST_BARRY_AT` specifies the slingshot equip input in the barn.
+  Before that input, bat dives trigger B presses. After it, camera feedback
+  guides the stick and Z presses for up to 640 inputs while Frankie hangs.
   For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
   log in offline `trace` mode switches back to live controls immediately
   after the replay ends. The combined input log includes both segments.

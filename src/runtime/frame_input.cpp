@@ -1090,6 +1090,57 @@ bool test_pitchfork(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
     return true;
 }
 
+// Barry + Co. The beam approach and intro change when each bat dives.
+// Time the flame attack from the bat's animation, then aim at Frankie's rope.
+void test_barry(uint8_t* rdram, uint32_t input, Port& pad) {
+    static const char* spec = std::getenv("CONKER_TEST_BARRY_AT");
+    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
+    if (!start || input > start + 640) return;
+    conker::resume::Position player;
+    if (!conker::resume::current_position(rdram, &player) || player.scene != 1) return;
+    auto actor = [](unsigned slot) { return kseg0(0x800CC2D0u + slot * 0x32C); };
+    if (input < start) {
+        static uint32_t dive[3] = {};
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto bat = actor(8 + i);
+            if (MEM_BU(4, bat) != 80 || MEM_HU(0x84, bat) != 1) continue;
+            if (!dive[i]) dive[i] = input;
+            if (input - dive[i] >= 21 && input - dive[i] < 25) {
+                pad.buttons |= conker::input::kB;
+                if (input == dive[i] + 21)
+                    std::printf("[conker] test Barry bat %u at input %u\n", 8 + i, input);
+            }
+        }
+        return;
+    }
+    if (input < start + 60 || !player.has_view || MEM_BU(4, actor(3)) != 55) return;
+    const uint32_t block = MEM_W(0, kseg0(0x800CC5EC));
+    if (block < 0x80000000 || block >= 0x80800000 - 0x78 || MEM_BU(0x78, kseg0(block)) != 10) return;
+
+    // Account for different landing positions and damp the camera's momentum.
+    const float x = 1150 - player.x, z = -2301 - player.z;
+    const float yaw = std::atan2(x, z) * 57.29578f;
+    const float pitch = std::atan2(338.f, std::hypot(x, z)) * 57.29578f;
+    const float dx = std::remainder(player.camera_yaw - yaw, 360.f);
+    const float dy = pitch - player.camera_pitch;
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return;
+    static float prev_yaw = 0, prev_pitch = 0;
+    auto stick = [](float error) {
+        if (std::abs(error) < 0.5f) return 0;
+        return int(std::copysign(std::min(75.f, 12.f + 4 * std::abs(error)), error));
+    };
+    pad.stick_x = stick(dx + 4 * std::remainder(player.camera_yaw - prev_yaw, 360.f));
+    pad.stick_y = -stick(dy - 4 * (player.camera_pitch - prev_pitch));
+    prev_yaw = player.camera_yaw;
+    prev_pitch = player.camera_pitch;
+    static uint32_t last = 0;
+    if (std::abs(dx) < 1 && std::abs(dy) < 1 && input > start + 160 && input - last >= 75) {
+        last = input;
+        std::printf("[conker] test Barry shot at input %u\n", input);
+    }
+    if (last && input - last < 5) pad.buttons |= conker::input::kZ;
+}
+
 // A moving key can take a different path across runs. Hold one replay input
 // while we steer on the real pad, hit the key with B and take it to the door.
 // Never write the key, player, event flags or door state.
@@ -1392,6 +1443,7 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
                 else {
                     test_walk(rdram, input, record.ports[0]);
                     test_beetles(rdram, input, record.ports[0]);
+                    test_barry(rdram, input, record.ports[0]);
                 }
             }
         } else {

@@ -24,8 +24,8 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 19)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 108)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 20)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 112)
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
@@ -95,6 +95,37 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(summary["actions"], [[78, 5, ["A"]]])
         self.assertEqual(summary["scripts"], [[72, 6, 4]])
         self.assertEqual(summary["path"], [[70, 100, 10, -13], [130, 100, 10, -13]])
+
+    def test_barry_routes(self):
+        for route in ("quick", "long"):
+            for mode in ("skip", "keep"):
+                case, = runner.choose(self.entries, [f"barry-co-{route}-{mode}"])
+                with patch.object(runner, "play_inputs", side_effect=RuntimeError) as play:
+                    with self.assertRaises(RuntimeError):
+                        case[2](SimpleNamespace(watch=False), Path("test"))
+                self.assertEqual(play.call_args.args[5], mode)
+                self.assertEqual(len(play.call_args.args[7]), 4 if route == "quick" else 0)
+                walk = play.call_args.kwargs["walk"]
+                self.assertTrue(all(a[1] < b[0] for a, b in zip(walk, walk[1:])))
+
+    def test_barry_requires_bats_slingshot_and_release(self):
+        def field(slot, offset=4, kind="u8"):
+            return f"{kind}:{runner.regress.ACTORS + slot * runner.regress.ACTOR_SIZE + offset:#x}"
+
+        height = field(3, 24, "f32")
+        before = {field(slot): 80 for slot in (8, 9, 10)}
+        aiming = {field(slot): 255 for slot in (8, 9, 10)}
+        aiming.update({"player.item": 10, field(3): 55, height: 1749})
+        after = {field(3): 12, height: 44}
+
+        def check():
+            runner.check_barry(*(SimpleNamespace(read=data.__getitem__) for data in (before, aiming, after)))
+
+        check()
+        for data, key, value in [(aiming, field(9), 80), (aiming, "player.item", 0),
+                                 (after, field(3), 55), (after, height, 1749)]:
+            with patch.dict(data, {key: value}), self.assertRaises(ValueError):
+                check()
 
     def test_sunny_routes(self):
         for route in ("quick", "long"):
