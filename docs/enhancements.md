@@ -728,22 +728,38 @@ font's glyphs with their hashes as a template for new art.
 
 ## 60 fps
 
-Off by default (FRAME RATE on the GRAPHICS page; `CONKER_60FPS=0` or `1` for one
-run). The game starts a frame on every retrace instead of every second one. Its
-logic already steps by elapsed time, so movement, jumps, the camera, animation
-and cutscenes keep their speed. Code that counted frames instead (easing,
-timers, menu repeat, a few effects) is corrected in
-`src/enhancements/frame_rate/frame_rate.cpp`. So are the random chances the
-game rolls once a frame, which would otherwise come up twice as often: Conker's
-idle fidgets, scene 28's lightning and ambient events, flickering lights (a
-MULTI map's among them), the effects spawned ahead of the camera and a few
-more roll once every 30 Hz step, as at 30 fps, and the scene 6 swarm and the
-water drops falling off a wet Conker keep their pace. They were found by
-counting each random call's rolls at both rates in the regression scenes and
-in two-player matches of the MULTI modes (`CONKER_ROLL_LOG`,
-[diagnostics.md](diagnostics.md)), so a chance in a place those do not reach
-may still come up more often. An online match plays at 30 fps whatever the
-setting ([online-play.md](online-play.md#in-a-match)).
+Off by default. Choose FRAME RATE on the GRAPHICS page or set `CONKER_60FPS=0`
+or `1` for one run. The game starts a frame on every retrace. An online match
+always plays at 30 fps ([online-play.md](online-play.md#in-a-match)).
+
+Most game logic already uses elapsed time. The hooks in `config/us.toml` and
+`src/enhancements/frame_rate/frame_rate.cpp` correct updates that count frames.
+Conker's blinks and idle tail wags, the interval between ambient sounds 108–110,
+the grace period for jumping off a ledge, C-button release, menu repeat, camera
+cuts, actor timers and expression changes keep their original 30 Hz timing.
+The opening storm adds rain and splashes at the original rate. Raindrops
+and bees still move every frame.
+Input is sampled every frame. Stick aiming, the free camera and the individual
+segments of Conker's tail take smaller steps for smooth motion at 60 fps.
+
+Conker's idle fidgets, random sounds in Windy and the Vertex lobby, scene 28's
+lightning and ambient events, flickering lights and several particle emitters
+get the same number of chances per second as at 30 fps. The exact sounds
+and actions can differ because other calls to the shared random number
+generator can change the sequence, even if the game discards the result.
+
+The same 30 Hz timing applies to held-fire and launcher speech, Race impulses,
+Haybot bursts, the barn animation choice and the First Death effect. Both
+expression channels, movement particles, repeating bursts and the boiler
+emitter also step at the original rate. Camera shake keeps its horizontal
+direction through a phase, and sprites keep their flip flags for each pair
+of draws. Multiplayer pickups grow, settle and shrink over the same amount
+of time at either rate. Their respawn timer is unchanged.
+
+We compared timers, motion and random calls at both rates in saved scenes and
+checked random calls in two-player MULTI matches (`CONKER_ROLL_LOG`,
+[diagnostics.md](diagnostics.md)).
+There may still be differences in situations those runs did not reach.
 
 ## Smooth motion
 

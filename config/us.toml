@@ -1257,6 +1257,770 @@ func = "func_151DE8F0"
 before_vram = 0x151DED64
 text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r14); }"
 
+# A sight adds the stick's response to its target yaw and pitch each frame. The follow-through
+# already uses the camera delta. C-up/down zoom in discrete steps, also used by the mouse wheel.
+[[patches.hook]]
+func = "func_15126378"
+before_vram = 0x15126EA0
+text = "{ void conker_60fps_sight(uint8_t*, recomp_context*); conker_60fps_sight(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_15126378"
+before_vram = 0x15127080
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15127114; }"
+
+# Camera cuts ($t6) and new actors ($t8 when $t6 is zero) reset the pose repeatedly.
+# Only redraw the random delay at 30 Hz. One-off visibility resets still act immediately.
+# Restore $t9 from the skipped load at 0x1503BB1C before rejoining pose evaluation.
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503BB00
+text = "{ int conker_60fps_skip_step(uint8_t*); if ((ctx->r14 || ctx->r24) && conker_60fps_skip_step(rdram)) { ctx->r25 = MEM_W(0xA0, ctx->r29); goto L_1503BB20; } }"
+
+# Conker's tail has two phases. The first (+0x3C) advances by his speed, the second (+0x40)
+# waits in ticks (+0x4C) then advances by a fixed angle until the idle wag ends. Keep building
+# the pose on intervening frames.
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503BEB0
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1503BEEC; }"
+
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C448
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r15); }"
+
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C5E0
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1503C6D0; }"
+
+# In a held pose the tail blends toward a limited angle rather than wagging.
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C118
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f10.fl); }"
+
+# Each of the four segments follows its target with separate horizontal and vertical
+# weights. Preserve the angle limit, immediate snaps and matrix calculation on both frames.
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C85C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f10.fl); }"
+
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C88C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f4.fl); }"
+
+[[patches.hook]]
+func = "func_1503B9BC"
+before_vram = 0x1503C8B0
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f8.fl); }"
+
+# A blink waits on +0x6E and walks each eyelid (+0x6C/+0x6D) through 1, 2, 1, 0. Both the
+# timer and the eyelid steps matter because func_1507E2B0 waits for the half-closed state to pass.
+[[patches.hook]]
+func = "func_1507E2B0"
+before_vram = 0x1507E344
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r3); }"
+
+[[patches.hook]]
+func = "func_1502EEF4"
+before_vram = 0x1502EF58
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1502EFB8; }"
+
+# Ambient sounds 108-110 play on the update after D_800D98F0 reaches zero. Both scenes have
+# the same timer. In Hungover, keep the preceding call to func_151827D0 on every frame.
+[[patches.hook]]
+func = "func_150D0730"
+before_vram = 0x150D0750
+text = "{ int conker_60fps_ambient_wait(uint8_t*, gpr); if (conker_60fps_ambient_wait(rdram, ctx->r6)) goto L_150D08A0; }"
+
+[[patches.hook]]
+func = "func_150F20F0"
+before_vram = 0x150F2138
+text = "{ int conker_60fps_ambient_wait(uint8_t*, gpr); if (conker_60fps_ambient_wait(rdram, ctx->r8)) goto L_150F2220; }"
+
+# In this eye animation, +0x282 counts ticks but +0x285 and +0x287 both add the same phase
+# increment ($v1) per frame. Keep the offset calculation and the other eye modes running.
+[[patches.hook]]
+func = "func_1503A830"
+before_vram = 0x1503AC84
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r3 = 0; }"
+
+# The drunk movement phase at player +0xB advances by 2 each frame independently of the
+# random steering roll below.
+[[patches.hook]]
+func = "func_1504BE2C"
+before_vram = 0x1504BF48
+text = "{ void conker_60fps_undo_step(uint8_t*, gpr*, int32_t); conker_60fps_undo_step(rdram, &ctx->r25, 2); }"
+
+# func_15061B4C scrolls texture tiles by fixed integer amounts. Skip only the relative path of
+# func_15062D10 (sixth argument zero). Absolute coordinates are still installed every frame.
+[[patches.hook]]
+func = "func_15062D10"
+before_vram = 0x15062D90
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15062E1C; }"
+
+# The bouncing absolute coordinate (D_800CC2A1) and four sine phases starting at D_800CC2A3.
+[[patches.hook]]
+func = "func_15061B4C"
+before_vram = 0x15061ED0
+text = "{ void conker_60fps_undo_step(uint8_t*, gpr*, int32_t); conker_60fps_undo_step(rdram, &ctx->r24, ctx->r15); }"
+
+[[patches.hook]]
+func = "func_15061B4C"
+before_vram = 0x15061F44
+text = "{ void conker_60fps_undo_step(uint8_t*, gpr*, int32_t); conker_60fps_undo_step(rdram, &ctx->r13, ctx->r12); }"
+
+# The list at D_800D245C integrates gravity (-5), velocity and spin once per update. Step its
+# lifetime (+0xB4) with the same clock. The separate counters at L_1508F1BC still run every frame.
+[[patches.hook]]
+func = "func_1508F0D4"
+before_vram = 0x1508F0F4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1508F1BC; }"
+
+[[patches.hook]]
+func = "func_1508F0D4"
+before_vram = 0x1508F178
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r14); }"
+
+# D_800DDD1C advances by 5 mod 200 per pass. func_1517D5FC uses it >> 3 to select one of 25
+# images. Keep the draw and its queue running every pass.
+[[patches.hook]]
+func = "func_1517D690"
+before_vram = 0x1517D6CC
+text = "{ void conker_60fps_undo_step(uint8_t*, gpr*, int32_t); conker_60fps_undo_step(rdram, &ctx->r24, 5); }"
+
+# The four-step grace period for jumping after leaving a ledge (+0x55 in the player record)
+# and the actor's +0xAE and +0x107 countdowns. The other timers alongside them already use
+# D_800BE9A0. The second +0x107 store is in the separate non-player update.
+[[patches.hook]]
+func = "func_1504BC38"
+before_vram = 0x1504BCAC
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r24); }"
+
+[[patches.hook]]
+func = "func_1504BC38"
+before_vram = 0x1504BD68
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r15); }"
+
+[[patches.hook]]
+func = "func_1504BC38"
+before_vram = 0x1504BDB0
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1504BDB8; }"
+
+[[patches.hook]]
+func = "func_15059140"
+before_vram = 0x1505937C
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r24); }"
+
+# The delay slot arms +0x52 with 2. It shifts right once per sample, so starting at 4
+# holds the release for two retraces. Keep sampling input every frame, including new presses.
+[[patches.hook]]
+func = "func_1504CB98"
+before_vram = 0x1504DD84
+text = "{ void conker_60fps_button_window(uint8_t*, recomp_context*); conker_60fps_button_window(rdram, ctx); }"
+
+# The two counters in the pose update. +0x30 is rearmed at 40 while inactive, +0x33
+# counts down through the change of pose. Preserve the pause checks on both.
+[[patches.hook]]
+func = "func_15038620"
+before_vram = 0x15038858
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15038860; }"
+
+[[patches.hook]]
+func = "func_15038620"
+before_vram = 0x15039984
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r24); }"
+
+# The player's two lean angles approach their targets by the same share. The separate
+# return to neutral at +0xC4 runs outside that path.
+[[patches.hook]]
+func = "func_150511E8"
+before_vram = 0x15051330
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f16.fl); }"
+
+[[patches.hook]]
+func = "func_15052590"
+before_vram = 0x1505271C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f8.fl); }"
+
+# +0x80 and +0x82 follow the stick by at most 600 and 300 angle units per step.
+# Only the stores need to wait. The input and subsequent state checks still run.
+[[patches.hook]]
+func = "func_15065A5C"
+before_vram = 0x15066A98
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r13 = ctx->r4; }"
+
+[[patches.hook]]
+func = "func_15065A5C"
+before_vram = 0x15066AE4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r14 = ctx->r5; }"
+
+# Fixed steps in the water movement code. The rise speed grows by 0.05 per frame and the
+# overshoot at the surface decays by a fixed share. Position already uses D_800D1550.
+[[patches.hook]]
+func = "func_1504B0FC"
+before_vram = 0x1504B688
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f10.fl); }"
+
+[[patches.hook]]
+func = "func_1504B0FC"
+before_vram = 0x1504B710
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+# The other two paths to the lean angles (+0xC4 and +0xB8).
+[[patches.hook]]
+func = "func_15052760"
+before_vram = 0x150528B4
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f0.fl); }"
+
+[[patches.hook]]
+func = "func_150528C8"
+before_vram = 0x15052DF8
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+# The signed turn at +0x7A takes a third of the remaining angle, or a constant turn
+# of -2048 / 3 when there is no target. Preserve integer rounding in either case.
+[[patches.hook]]
+func = "func_15054F74"
+before_vram = 0x15055184
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r25 = 0; }"
+
+# Three speed components share the same damping factor. The counter at +0x36
+# in the player record already uses the 30 Hz clock.
+[[patches.hook]]
+func = "func_15055D48"
+before_vram = 0x15055E1C
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f0.fl); }"
+
+# Two components at +0x16C/+0x170 follow the vector calculated by func_1505A184.
+[[patches.hook]]
+func = "func_150593C4"
+before_vram = 0x15059418
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f12.fl); }"
+
+# The tank limits its movement by elapsed time but returns to neutral by a fixed
+# factor of 0.9 per update.
+[[patches.hook]]
+func = "func_150ED748"
+before_vram = 0x150EE7A0
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f0.fl); }"
+
+# The four camera cut counters (D_800DBFF4). These hold the heading and tail at their
+# reset poses after a cut. The separate +0x5FC countdown follows a change of camera mode.
+[[patches.hook]]
+func = "func_15125628"
+before_vram = 0x15125628
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15125688; }"
+
+[[patches.hook]]
+func = "func_1512B53C"
+before_vram = 0x1512B5E8
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r24); }"
+
+# Give both newly spawned and restored actors two retraces in the initial pose.
+[[patches.hook]]
+func = "func_150619A8"
+before_vram = 0x150619FC
+text = "{ void conker_60fps_actor_setup(uint8_t*, recomp_context*); conker_60fps_actor_setup(rdram, ctx); }"
+
+# Short input and player state windows. The menu clears the input word while
+# D_8008FE28 counts down. +0x56 in MULTI is tested by func_150829D8.
+[[patches.hook]]
+func = "func_1501E400"
+before_vram = 0x1501E428
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r14); }"
+
+[[patches.hook]]
+func = "func_151E51EC"
+before_vram = 0x151E5248
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r8); }"
+
+[[patches.hook]]
+func = "func_1504A730"
+before_vram = 0x1504AD58
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r24); }"
+
+# An actor counts +0x82 down to 8 and +0x83 to 0. The optional alternating
+# increment of +0x83 (controlled by +0xB2) must stay on the same clock. Skip
+# the expiration test together with the decrement. The other path uses $t3
+# for both the test and the delay-slot store.
+[[patches.hook]]
+func = "func_150538CC"
+before_vram = 0x15053D48
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15053D6C; }"
+
+[[patches.hook]]
+func = "func_150538CC"
+before_vram = 0x15053F5C
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15053F60; }"
+
+[[patches.hook]]
+func = "func_150538CC"
+before_vram = 0x150547A4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_150547C0; }"
+
+[[patches.hook]]
+func = "func_1505528C"
+before_vram = 0x150558A4
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r11); }"
+
+# After the blend at +0x00 reaches 1, the last three steps at +0x0A
+# hold the old state before +0x08 is replaced with +0x09.
+[[patches.hook]]
+func = "func_1517AD00"
+before_vram = 0x1517B4C0
+text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r14); }"
+
+# The camera's +0x5EC moves 4% of the remaining distance in either branch.
+[[patches.hook]]
+func = "func_151256BC"
+before_vram = 0x151257C4
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_151256BC"
+before_vram = 0x151258C0
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f4.fl); }"
+
+# A cutscene camera offset decays by a factor of 0.85. The other branch computes
+# the offset directly from the current progress.
+[[patches.hook]]
+func = "func_151E6C1C"
+before_vram = 0x151E7840
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f6.fl); }"
+
+# Approach +0xCE from +0xCC by an integer twelfth of the remaining distance plus one.
+[[patches.hook]]
+func = "func_1505250C"
+before_vram = 0x15052518
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15052588; }"
+
+# The camera ramps +0x5CC up by 0.006 and moves +0x384 towards +0x37C by that share.
+# They must use the same step, including the test that clears the flag when the ramp finishes.
+[[patches.hook]]
+func = "func_1512C150"
+before_vram = 0x1512C160
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1512C1F0; }"
+
+# Each of these vertex effects draws from its current phase and then advances it by the
+# signed byte at +0x12, modulo 4096. Keep the draw on both frames and zero just the increment.
+# The five bodies are emitted together in the shared geometry region at 0x150A3A70.
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150A70A4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r8 = 0; }"
+
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150A71AC
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r8 = 0; }"
+
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150A732C
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r8 = 0; }"
+
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150A74E8
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r8 = 0; }"
+
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150A76BC
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r8 = 0; }"
+
+# +0x80 supplies the phase of the sine and cosine in func_150BF21C.
+[[patches.hook]]
+func = "func_150BF21C"
+before_vram = 0x150BF2FC
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f0.fl); }"
+
+# The angle increments at +0xB4..+0xBC and the integer step at +0xA6 apply to the pose
+# once per update. The timers, acceleration and matrix calculations are outside this block.
+[[patches.hook]]
+func = "func_15175958"
+before_vram = 0x151761C4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_151763CC; }"
+
+# The high and low halves of +0x14 move +0x34 and +0x36. Lifetime and the callback below
+# the move still run every frame.
+[[patches.hook]]
+func = "func_1518CCA8"
+before_vram = 0x1518CCC4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r9 = 0; }"
+
+# Two trail writers test ticks > 0 and append one sample to a fixed-size ring. Retain its
+# time span, including the easing of +0x14 after the first writer's test.
+[[patches.hook]]
+func = "func_150D3A68"
+before_vram = 0x150D3ABC
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r9); }"
+
+[[patches.hook]]
+func = "func_150D3A68"
+before_vram = 0x150D3FB4
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f8.fl); }"
+
+[[patches.hook]]
+func = "func_151D15D0"
+before_vram = 0x151D15E8
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r14); }"
+
+# A sprite's alpha byte (+0x54) moves one integer eighth of the way to 255 or 0 each pass.
+[[patches.hook]]
+func = "func_151408A4"
+before_vram = 0x15140DC4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15140E10; }"
+
+# A particle retargets two sizes and an integer angle on separate timers. Step the timers,
+# random target changes and approach together. Its lifetime at +0x1C is managed elsewhere.
+[[patches.hook]]
+func = "func_15149838"
+before_vram = 0x15149854
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15149A7C; }"
+
+[[patches.hook]]
+func = "func_15149838"
+before_vram = 0x15149858
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r15); }"
+
+[[patches.hook]]
+func = "func_15149838"
+before_vram = 0x151498E0
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r11); }"
+
+[[patches.hook]]
+func = "func_15149838"
+before_vram = 0x15149998
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r8); }"
+
+# The effect at +0x14 advances its angle after drawing it. Its rate is in degrees per
+# 30 Hz step, independent of the timer at +0x04.
+[[patches.hook]]
+func = "func_1511CB44"
+before_vram = 0x1511D32C
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f8.fl); }"
+
+# Camera transition. +0x10 ramps by 0.015 until it reaches 1 and is the share applied to
+# both horizontal coordinates. Leave the snap and final position stores alone.
+[[patches.hook]]
+func = "func_1512E8E0"
+before_vram = 0x1512FCB4
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f0.fl); }"
+
+[[patches.hook]]
+func = "func_1512E8E0"
+before_vram = 0x1512FCF4
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f6.fl); }"
+
+# The two axes approach their target sizes until the corresponding completion flag is set.
+[[patches.hook]]
+func = "func_15149A94"
+before_vram = 0x15149ACC
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f8.fl); }"
+
+[[patches.hook]]
+func = "func_15149A94"
+before_vram = 0x15149B34
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f18.fl); }"
+
+# Three independently timed random targets for the two sizes and angle. A fractional
+# countdown is replaced on crossing zero, so use whole 30 Hz steps for each timer.
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BC30
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BC98
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BCB0
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f18.fl); }"
+
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BD4C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f10.fl); }"
+
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BD64
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_1514BC08"
+before_vram = 0x1514BDCC
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+# The same pattern in the callback that writes the intensity at +0x1C.
+[[patches.hook]]
+func = "func_15163DEC"
+before_vram = 0x15163E10
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_15163DEC"
+before_vram = 0x15163EAC
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f18.fl); }"
+
+# The particle list in func_15167E0C. +0x3F fades by +0x3A each step. Apply acceleration
+# before both halves of the displacement, which already uses elapsed ticks. Keep lifetime,
+# the per-kind callback, collision and list management running on both halves.
+[[patches.hook]]
+func = "func_15167E0C"
+before_vram = 0x15167E58
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r2 = 0; }"
+
+[[patches.hook]]
+func = "func_15167E0C"
+before_vram = 0x15167EDC
+text = "{ int conker_60fps_hold_velocity(uint8_t*); if (conker_60fps_hold_velocity(rdram)) ctx->r12 = 0; }"
+
+# The three components at D_800DDFB0 follow a target with a common fixed share.
+[[patches.hook]]
+func = "func_15184368"
+before_vram = 0x15184668
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f14.fl); }"
+
+# Timed sizes and angle. The last approach truncates to an integer before adding the
+# increment, so take that step whole to avoid losing small changes.
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F1C0
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r15); }"
+
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F260
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f16.fl); }"
+
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F274
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r11); }"
+
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F2D8
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F2EC
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r24); }"
+
+[[patches.hook]]
+func = "func_1518F1A0"
+before_vram = 0x1518F368
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r11 = 0; }"
+
+# This actor approaches its target lean as long as the update runs. The particle
+# chance later in this same function is handled with the other random checks below.
+[[patches.hook]]
+func = "func_150B19E0"
+before_vram = 0x150B1B34
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f18.fl); }"
+
+# When the phase is zero and the player is distant, angle and yaw move in whole
+# steps and the motion can start or reverse at random. Keep the proximity check
+# and the other phases, which call func_15175958, running every frame.
+[[patches.hook]]
+func = "func_1517685C"
+before_vram = 0x15176940
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15176B70; }"
+
+# A six-step animation indexes the three images forward and backward. The index used
+# this frame is already in $t8, the counter in $v1 is for the next frame.
+[[patches.hook]]
+func = "func_15031E2C"
+before_vram = 0x15031E58
+text = "{ void conker_60fps_frame_counter(uint8_t*, gpr*); conker_60fps_frame_counter(rdram, &ctx->r3); }"
+
+# Approach a random target at +0x84. The other branch initializes +0x80 directly.
+[[patches.hook]]
+func = "func_1511AF30"
+before_vram = 0x1511B054
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f8.fl); }"
+
+# Scene 4's paired objects accelerate +0x80 towards a fraction of the error and add
+# that speed to +0x84. Leave the initial snap, target calculation and output on both frames.
+[[patches.hook]]
+func = "func_1511D394"
+before_vram = 0x1511D548
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1511D5D4; }"
+
+# Multiplayer pickups grow, settle and shrink in response to collection.
+# Only the scale increments are per update. Rotation, oscillation phase,
+# collision checks and the external respawn timer already use their own clocks.
+[[patches.hook]]
+func = "func_1511DF6C"
+before_vram = 0x1511E5CC
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f4.fl); }"
+
+[[patches.hook]]
+func = "func_1511DF6C"
+before_vram = 0x1511E63C
+text = "{ void conker_60fps_pickup_decay(uint8_t*, gpr, float*); conker_60fps_pickup_decay(rdram, MEM_HU(6, ctx->r18), &ctx->f4.fl); }"
+
+[[patches.hook]]
+func = "func_1511DF6C"
+before_vram = 0x1511E728
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f4.fl); }"
+
+# The oscillating pieces in the opening add 0.01 + 0.04 * ticks to their sine phase.
+# Only the first term is frame dependent. Both branches use the same constants.
+[[patches.hook]]
+func = "func_1511E780"
+before_vram = 0x1511EAC0
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f8.fl); }"
+
+[[patches.hook]]
+func = "func_1511E780"
+before_vram = 0x1511EBB8
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f6.fl); }"
+
+# Two more effects with a countdown to a random target and a fixed blend toward it.
+[[patches.hook]]
+func = "func_15141478"
+before_vram = 0x15141498
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_15141478"
+before_vram = 0x15141548
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f18.fl); }"
+
+[[patches.hook]]
+func = "func_151467A4"
+before_vram = 0x151467C8
+text = "{ void conker_60fps_step_delta(uint8_t*, float*); conker_60fps_step_delta(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_151467A4"
+before_vram = 0x15146870
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f16.fl); }"
+
+# Age (+0x94) advances in ticks. Scale the corresponding increment of +0x90.
+[[patches.hook]]
+func = "func_15187978"
+before_vram = 0x15187A74
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f4.fl); }"
+
+# This emitter adds +0x0C to its accumulator at +0x24 before taking whole particles
+# out of it. The active list's lifetime calculation already uses elapsed ticks.
+[[patches.hook]]
+func = "func_1518D6E0"
+before_vram = 0x1518DCE4
+text = "{ void conker_60fps_rate(uint8_t*, float*); conker_60fps_rate(rdram, &ctx->f6.fl); }"
+
+# Both callbacks damp the X and Z velocities and then move by elapsed time.
+# The first also shortens the vector between its two endpoints by +0x15C.
+[[patches.hook]]
+func = "func_1518EF54"
+before_vram = 0x1518EF6C
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f0.fl); }"
+
+[[patches.hook]]
+func = "func_1518EF54"
+before_vram = 0x1518F014
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f8.fl); }"
+
+[[patches.hook]]
+func = "func_1518EF54"
+before_vram = 0x1518F02C
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f10.fl); }"
+
+[[patches.hook]]
+func = "func_1518EF54"
+before_vram = 0x1518F044
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f6.fl); }"
+
+[[patches.hook]]
+func = "func_1518F058"
+before_vram = 0x1518F070
+text = "{ void conker_60fps_damping(uint8_t*, float*); conker_60fps_damping(rdram, &ctx->f0.fl); }"
+
+# Size changes toward the initialized targets. The sinusoidal version at 15190F9C
+# already steps its two phases in ticks, but blends both dimensions by a fixed 0.5.
+[[patches.hook]]
+func = "func_1518F384"
+before_vram = 0x1518F42C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f16.fl); }"
+
+[[patches.hook]]
+func = "func_1518F384"
+before_vram = 0x1518F444
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f10.fl); }"
+
+[[patches.hook]]
+func = "func_15190F9C"
+before_vram = 0x15191054
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f14.fl); }"
+
+# After +0x18 expires, +0x04 and +0x0C approach their respective targets by the
+# same share. The initial motion uses the frame delta directly.
+[[patches.hook]]
+func = "func_151B9214"
+before_vram = 0x151B92E0
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f12.fl); }"
+
+# The opacity at +0x14 approaches 255 independently of the position calculation.
+[[patches.hook]]
+func = "func_151CB970"
+before_vram = 0x151CBB54
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f18.fl); }"
+
+# The particle callbacks below subtract a fixed fraction of the current size (+0x2C and/or
+# +0x30) each frame. Only change that fraction, including negative values for growing particles.
+[[patches.hook]]
+func = "func_150C2FCC"
+before_vram = 0x150C2FE4
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_15149BF4"
+before_vram = 0x15149C0C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_15149C58"
+before_vram = 0x15149C70
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_1514A498"
+before_vram = 0x1514A4A8
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_1514AF74"
+before_vram = 0x1514AF8C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_1518F108"
+before_vram = 0x1518F118
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
+[[patches.hook]]
+func = "func_1518F15C"
+before_vram = 0x1518F16C
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f4.fl); }"
+
+[[patches.hook]]
+func = "func_15197BBC"
+before_vram = 0x15197BCC
+text = "{ void conker_60fps_easing(uint8_t*, float*); conker_60fps_easing(rdram, &ctx->f2.fl); }"
+
 # A falling effect entry's (ticks * speed) >> 4 step: see conker_60fps_full_step.
 [[patches.hook]]
 func = "func_1508F9F4"
@@ -1281,11 +2045,25 @@ before_vram = 0x1501B420
 text = "{ void conker_60fps_heading_easing(uint8_t*, recomp_context*); conker_60fps_heading_easing(rdram, ctx); }"
 
 # Random chances rolled once a frame, rolled once a 30 Hz step at 60 fps: see conker_60fps_chance.
+# A linked actor emits a particle when (rand & 0xFF) < 40.
+[[patches.hook]]
+func = "func_150B19E0"
+before_vram = 0x150B1BA4
+text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 0xFF); }"
+
 # an area effect: (rand & 0xFFFF) < 0x2000 spawns one.
 [[patches.hook]]
 func = "func_150C79BC"
 before_vram = 0x150C7B58
 text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 0xFFFF); }"
+
+# In RACE both the player and the bots can get a random vertical impulse
+# while below the height threshold. Use the same mask and preserve the
+# regular acceleration and speed limits on every update.
+[[patches.hook]]
+func = "func_1504CA60"
+before_vram = 0x1504CB24
+text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 1); }"
 
 # a random steering drift: (rand & 0x3F) == 0 picks a new one.
 [[patches.hook]]
@@ -1318,11 +2096,48 @@ func = "func_15100340"
 before_vram = 0x151003C4
 text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 999); }"
 
-# Conker's idle fidget: rand % 120 + 180 < the idle timer plays one.
+# MULTI held-fire speech. Discard the extra result before the comparison.
+# A regular miss would also reset +0xAF and lose the opening bonus. Rejoin
+# the normal countdown instead, leaving both the busy check and RNG intact.
+[[patches.hook]]
+func = "func_1504CB98"
+before_vram = 0x1504D610
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1504D744; }"
+
+# The Vertex lobby and Windy both run a sound lottery in the script
+# interpreter. Return the first miss via the original divisor load and remainder.
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150AE198
+text = "{ int conker_60fps_script_miss(uint8_t*, gpr, gpr, gpr); int miss = conker_60fps_script_miss(rdram, ctx->r4, ctx->r16, ctx->r17); if (miss) { ctx->r2 = miss; goto L_150AE19C; } }"
+
+# This call stays inside the interpreter's recompiled region, bypassing the
+# function redirects used by CONKER_ROLL_LOG. Both paths reach the division.
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150AE1A0
+text = "{ void conker_script_roll_log(uint8_t*, recomp_context*); conker_script_roll_log(rdram, ctx); }"
+
+# Conker's idle fidget. Keep the end of the previous expression (+0x284),
+# the wait (+0x278) and the choice on the same 30 Hz step. An odd expression
+# duration otherwise lets the next wait start a retrace early. Skip before
+# drawing, since even a roll of 119 passes once the wait reaches 300.
 [[patches.hook]]
 func = "func_15065A5C"
-before_vram = 0x150699B0
-text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 119); }"
+before_vram = 0x15069994
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_15069A44; }"
+
+[[patches.hook]]
+func = "func_15065A5C"
+before_vram = 0x150699A4
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r15); }"
+
+# Aiming the launcher as an SHC player. After the voice-busy check,
+# a 1 in 128 chance requests a line in the range 1384 to 1387.
+[[patches.hook]]
+func = "func_15065A5C"
+before_vram = 0x15067BD8
+text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 1); }"
 
 # The float roll (func_150ADA68) at chances `roll < p` rolled once a frame: see
 # conker_60fps_chance_float.
@@ -1362,17 +2177,128 @@ func = "func_151DF574"
 before_vram = 0x151DF9D8
 text = "{ void conker_60fps_undo_step(uint8_t*, gpr*, int32_t); conker_60fps_undo_step(rdram, &ctx->r4, 2); }"
 
-# A swarm insect's course countdown and wing flip, once a frame: see conker_60fps_countdown and
-# conker_60fps_toggle.
+# Bees turn by +0x3B towards a new heading chosen when the low nibble of +0x18 expires.
+# Keep the countdown, turn, new acceleration and speed limit on the first retrace together.
+# Camera-facing sprites still update each frame, and func_15167E0C moves the bee on both.
 [[patches.hook]]
 func = "func_15178268"
-before_vram = 0x151783FC
-text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r3); }"
+before_vram = 0x15178274
+text = "{ int conker_60fps_hold_velocity(uint8_t*); if (conker_60fps_hold_velocity(rdram)) goto L_1517859C; }"
 
 [[patches.hook]]
 func = "func_15178268"
 before_vram = 0x15178738
 text = "{ void conker_60fps_toggle(uint8_t*, gpr*, gpr); conker_60fps_toggle(rdram, &ctx->r14, ctx->r13); }"
+
+# The last six retraces of an effect in D_800D2460 use the two random
+# sprite flip flags in s1. Keep drawing on every retrace.
+[[patches.hook]]
+func = "func_15090630"
+before_vram = 0x15090860
+text = "{ void conker_60fps_sprite_flip(uint8_t*, recomp_context*); conker_60fps_sprite_flip(rdram, ctx); }"
+
+# Haybot Wars. Each eligible target has two independent chances to emit
+# a burst. As for the other float chances, keep the calls and discard the
+# intervening results before the game compares them with each threshold.
+[[patches.hook]]
+func = "func_150B5950"
+before_vram = 0x150B59A0
+text = "{ void conker_60fps_chance_float(uint8_t*, recomp_context*); conker_60fps_chance_float(rdram, ctx); }"
+
+[[patches.hook]]
+func = "func_150B5950"
+before_vram = 0x150B59F4
+text = "{ void conker_60fps_chance_float(uint8_t*, recomp_context*); conker_60fps_chance_float(rdram, ctx); }"
+
+# Event type 9 emits one particle for every movement step at speed >= 12.
+# Sample its speed on the first retrace and leave the common cleanup intact.
+[[patches.hook]]
+func = "func_15183290"
+before_vram = 0x1518384C
+text = "{ int conker_60fps_hold_velocity(uint8_t*); if (MEM_W(0x58, ctx->r29) == 9 && conker_60fps_hold_velocity(rdram)) goto L_15183884; }"
+
+# Horizontal camera shake uses a random sign. Keep the same direction
+# across both samples of the same shake phase, even as the amplitude changes.
+[[patches.hook]]
+func = "func_1512D980"
+before_vram = 0x1512DA7C
+text = "{ void conker_60fps_shake(uint8_t*, recomp_context*); conker_60fps_shake(rdram, ctx); }"
+
+# Random alternative to animation 100. A roll of 988 through 999 out of
+# 1000 selects 101 or 102 and sets two lockout fields on the actor.
+[[patches.hook]]
+func = "func_15064B94"
+before_vram = 0x150659CC
+text = "{ void conker_60fps_chance(uint8_t*, recomp_context*, uint32_t); conker_60fps_chance(rdram, ctx, 0); }"
+
+# Emit both groups of particles once per 30 Hz update. The signed lifetime
+# at +0x2A counts retraces and expires below zero, after the last burst.
+[[patches.hook]]
+func = "func_151B9CB0"
+before_vram = 0x151B9D38
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_151B9ED0; }"
+
+[[patches.hook]]
+func = "func_151B9CB0"
+before_vram = 0x151B9EB0
+text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(rdram, &ctx->r14); }"
+
+# First Death. While the effect has flag 0x20000 and its secondary timer
+# is idle, a float draw below 0.051 sets the timer to 11. Keep the duration
+# and the primary lifetime on elapsed retraces.
+[[patches.hook]]
+func = "func_15108658"
+before_vram = 0x151087BC
+text = "{ void conker_60fps_chance_float(uint8_t*, recomp_context*); conker_60fps_chance_float(rdram, ctx); }"
+
+# Boiler room. This callback builds one batch of 1 to 3 particles. The
+# larger initial burst at 0x150DBB10 goes through the same emitter once.
+[[patches.hook]]
+func = "func_150DBC60"
+before_vram = 0x150DBC60
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) return; }"
+
+# Actor expression weight (+0x1FE). Generate the pose on both retraces, but
+# advance the weight and choose new rates at its limits once per 30 Hz step.
+# The timed mode at 0x15034BD0 still counts elapsed retraces on every frame.
+[[patches.hook]]
+func = "func_15034860"
+before_vram = 0x15034A70
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) { ctx->r2 = MEM_BU(0x1FE, ctx->r5); goto L_15034BC4; } }"
+
+# The second signed expression channel emits the pose before advancing its
+# weight (+0x204) by the current rate (+0x209). Keep writing the pose and
+# counting down the timed mode (+0x207) on every retrace.
+[[patches.hook]]
+func = "func_15034860"
+before_vram = 0x15034CB4
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) { ctx->r12 = MEM_BU(0x206, ctx->r5); goto L_15034E6C; } }"
+
+# Rain (scene 29). Four drops enter or start retiring per 30 Hz step. Use the
+# existing full-pool branch on the intervening frame. Keep the elapsed timers,
+# camera centre and the command that retires the entire pool at their usual rate.
+[[patches.hook]]
+func = "func_15179008"
+before_vram = 0x1517920C
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r15 = ctx->r3; }"
+
+[[patches.hook]]
+func = "func_15179008"
+before_vram = 0x151793B0
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) goto L_1517947C; }"
+
+# Ground splashes try floor(active drops / 30) positions per step.
+[[patches.hook]]
+func = "func_15179008"
+before_vram = 0x151794A8
+text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram)) ctx->r4 = 0; }"
+
+# Change a drop's angle (+0xAE) before moving on the first retrace. Reuse it
+# on the second, retaining the original lui t8 for the ticks load at 0x151798B0.
+[[patches.hook]]
+func = "func_151797B0"
+before_vram = 0x1517983C
+text = "{ int conker_60fps_hold_velocity(uint8_t*); if (conker_60fps_hold_velocity(rdram)) { ctx->r24 = (int32_t)0x800C0000u; goto L_151798B0; } }"
 
 # water drops falling off Conker while he is wet (func_150C79BC, scene 11): moved once a 30 Hz step, its random slowdowns
 # (rand % +0xAE taken off its speeds) roll 0 between steps.

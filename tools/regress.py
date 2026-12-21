@@ -335,6 +335,11 @@ def run_case(binary, rom, name, case, variant=None, keep=False):
 
     cache_path, cache = start_frame_cache()
     key = f"{report}" if report else "boot"
+    # The pause restore waits in 30 Hz steps and finishes on a later game frame at 60 fps.
+    # Separate entries avoid repeatedly invalidating the cache when both rates use one report.
+    env = {**case.get("env", {}), **(variant or {}).get("env", {})}
+    if report and str(env.get("CONKER_60FPS", "0")) == "1":
+        key += "@60"
     # A report is restored some 300 frames in (the save check loads it at frame 300); the frame it was
     # last restored at is kept in build/regress/start-frames.json, and the run is made again from the
     # frame it reports when that has moved.

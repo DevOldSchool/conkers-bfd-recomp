@@ -13,6 +13,7 @@
 // CONKER_SAVE_CHECK_PLAY=1 makes no captures and does not quit: once the scene is restored it prints
 // the game frame it happened at and the game plays on, the start of a regression case (tools/regress.py).
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -36,14 +37,15 @@ void count_frame();
 namespace {
 
 constexpr int kLoadFrame = 300;                // frames after boot: the title menu is up (CONKER_SKIP_INTRO=1)
-constexpr int kFramesPerSecond = 30;
+constexpr int64_t kRetracesPerSecond = 60;
+constexpr int32_t kElapsedRetraces = static_cast<int32_t>(0x800BEA08u);
 constexpr std::chrono::seconds kLoadLimit{120};  // restore not reached by then: timed out
 constexpr std::chrono::seconds kReportLimit{20};
 
 enum class State { Off, Waiting, Loading, Restored, Reporting, Done };
 State g_state = State::Off;
 int g_frames = 0;
-int g_frames_since_restore = -1;
+int64_t g_retraces_since_restore = 0;
 std::filesystem::path g_report;
 std::filesystem::path g_out;
 std::vector<int> g_at;      // seconds after the restore to capture at, in order
@@ -163,7 +165,7 @@ void restored_hook(uint8_t* rdram) {
         return;
     }
     g_state = State::Restored;
-    g_frames_since_restore = 0;
+    g_retraces_since_restore = 0;
     while (g_next < g_at.size() && g_at[g_next] <= 0) {
         capture(rdram, g_at[g_next++]);
     }
@@ -202,8 +204,11 @@ void tick(uint8_t* rdram, recomp_context* /*ctx*/) {
             }
             return;
         case State::Restored:
-            g_frames_since_restore++;
-            while (g_next < g_at.size() && g_frames_since_restore >= g_at[g_next] * kFramesPerSecond) {
+            // This runs before func_15019F20 samples the next frame. Its saved retrace count
+            // belongs to the frame just played, including any missed retraces. The boot delay
+            // and input replay still use game frames.
+            g_retraces_since_restore += MEM_W(0, kElapsedRetraces);
+            while (g_next < g_at.size() && g_retraces_since_restore >= g_at[g_next] * kRetracesPerSecond) {
                 capture(rdram, g_at[g_next++]);
             }
             if (g_next < g_at.size()) {

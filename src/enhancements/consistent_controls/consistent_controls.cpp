@@ -262,11 +262,11 @@ std::atomic<bool> g_stick_aimed[4] = {};
 
 // The mouse's aim, the pad's port's mouse; false when it has none (not captured). Every aim asks
 // it, so it notes that the pad aims.
-bool mouse_aim(int pad, float* x, float* y) {
+bool mouse_aim(uint8_t* rdram, int pad, float* x, float* y) {
     if (pad >= 0 && pad < 4) {
         g_stick_aimed[pad].store(true, std::memory_order_relaxed);
     }
-    return conker::mouse_look::take_aim(pad, x, y);
+    return conker::mouse_look::take_aim(rdram, pad, x, y);
 }
 
 // Aims with the right stick (and the port's mouse), up aiming up, and walks with the left
@@ -284,7 +284,7 @@ bool twin_stick_aim(uint8_t* rdram, recomp_context* ctx, int pad, int at, uint16
     float mouse_x;
     float mouse_y;
     const bool stick = conker::frame_input::right_stick(&aim_x, &aim_y, pad);
-    if (!mouse_aim(pad, &mouse_x, &mouse_y) && !stick) {
+    if (!mouse_aim(rdram, pad, &mouse_x, &mouse_y) && !stick) {
         return false;
     }
     aim_x += mouse_x;
@@ -293,7 +293,7 @@ bool twin_stick_aim(uint8_t* rdram, recomp_context* ctx, int pad, int at, uint16
     const int walk_y = MEM_B(at + 3, ctx->r29);
     buttons &= static_cast<uint16_t>(~(kCUp | kCDown | kCLeft | kCRight));
     // C-down narrows a sight (zooms in), C-up widens it: the wheel turned away from you zooms in.
-    const int zoom = sight ? conker::mouse_look::take_sight_zoom(pad) : 0;
+    const int zoom = sight ? conker::mouse_look::take_sight_zoom(rdram, pad) : 0;
     if (walk_with_c) {
         if (walk_y > step_at() || zoom < 0) buttons |= kCUp;
         if (walk_y < -step_at() || zoom > 0) buttons |= kCDown;
@@ -350,7 +350,7 @@ bool sighted(uint8_t* rdram, uint32_t player) { return MEM_BU(kPlayerScoped, kse
 void aim_upright(uint8_t* rdram, recomp_context* ctx, int pad, int at) {
     float mouse_x;
     float mouse_y;
-    mouse_aim(pad, &mouse_x, &mouse_y);
+    mouse_aim(rdram, pad, &mouse_x, &mouse_y);
     // STICK AIM scales this stick too (the right stick's is scaled in its record). Offline only: the
     // left stick goes into the record as it is, and online every machine must aim it alike.
     const float scale = conker::net::active() ? 1.0f : conker::frame_input::stick_aim(pad) / 100.0f;
@@ -434,7 +434,7 @@ bool right_stick_aim(uint8_t* rdram, recomp_context* ctx, int pad, int at, uint1
     float mouse_x;
     float mouse_y;
     const bool stick = conker::frame_input::right_stick(&aim_x, &aim_y, pad);
-    if (!mouse_aim(pad, &mouse_x, &mouse_y) && !stick) {
+    if (!mouse_aim(rdram, pad, &mouse_x, &mouse_y) && !stick) {
         return false;
     }
     buttons &= static_cast<uint16_t>(~(kCUp | kCDown | kCLeft | kCRight));
