@@ -410,6 +410,10 @@ Picture:
 * `rt64-split-view-out-of-lives.patch`: the black over a player out of lives,
   which `widescreen_out.cpp` stretches, also covers their whole widened view;
   stretched alone it left a line of the scene at the 4:3 edges.
+* `rt64-fill-to-scissor.patch`: an untextured rect that reaches a side of its
+  scissor covers it to the last pixel. RT64 places rects half a pixel right and
+  down, so with MSAA the black around the death circle left a faint line of the
+  scene down the left side of the view, and along its top in a split screen.
 
 Building and platforms:
 
