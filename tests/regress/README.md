@@ -115,7 +115,7 @@ tools/regress.py <name> --without-fix --keep
 | `resume-checkpoint/*` | the save's checkpoint survives a resume in scenes 25, 27 and 65 |
 | `resume-actor-link/*` | scene 60's giant bat keeps to Batula's perch after a resume |
 | `consistent-controls/*` | the controls of recordings made before the right stick aimed everything (no `right_stick_aims` in `port_flags`): the shotgun's twin-stick aim (right stick, mouse, left stick walking, D-pad steps), INVERT AIM, the mounted gun and the slingshot aiming up with the stick up; the story tank's turret (C buttons the right stick's way, the mouse) and sight; the Uzis' B-pad jump aimed with the right stick in Heist |
-| `right-stick/*` | the controls as they are now: the right stick aiming the launcher, the mounted gun, the slingshot and R's look (and the left stick not), turning Conker with the shotgun out and the camera; up on the stick swimming and flying up; aiming slower through a zoomed sight; the mouse wheel zooming sights; INVERT CAMERA, SWIMMING and FLYING |
+| `right-stick/*` | the controls as they are now: the right stick aiming the launcher, the mounted gun, the slingshot and R's look (and the left stick not), turning Conker with the shotgun out and the camera; up on the stick swimming and flying up; aiming slower through a zoomed sight, and at the N64's speed with SLOW ZOOM AIM off; the mouse wheel zooming sights; INVERT CAMERA, SWIMMING and FLYING |
 | `multi-controls/*` | a MULTI match (scene 48, reached through the menus from boot): the right stick and the mouse turn the player and camera, R's look aims up with the stick up |
 | `mouse-camera` | the mouse turns the third-person camera 0.15 degrees a pixel |
 

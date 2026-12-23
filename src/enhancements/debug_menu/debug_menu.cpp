@@ -34,8 +34,8 @@
 //     ENHANCEMENTS     every enhancement that can be switched while the game runs, on and off
 //                      (src/enhancements/switches.hpp), until the game is closed
 //     CONTROLS         for each controller: INVERT AIM, CAMERA, SWIMMING and FLYING (what consistent
-//                      controls do, the other way round), STICK AIM, MOUSE AIM, INVERT MOUSE AIM, and
-//                      the pad's button for each of the game's buttons:
+//                      controls do, the other way round), STICK AIM, MOUSE AIM, INVERT MOUSE AIM,
+//                      SLOW ZOOM AIM, and the pad's button for each of the game's buttons:
 //                      A, then a press on that controller's pad (or controller 1's keyboard, which
 //                      is listed on its own), maps it (taking it off any other),
 //                      R adds another, Z clears it, L puts that button's back; RESET BUTTONS puts
@@ -90,6 +90,7 @@
 #include "recomp.h"
 #include "librecomp/mods.hpp"
 #include "enhancements/debug_menu/debug_menu.hpp"
+#include "enhancements/consistent_controls/consistent_controls.hpp"
 #include "enhancements/frame_rate/latency.hpp"
 #include "enhancements/object_inspector/object_inspector.hpp"
 #include "enhancements/free_camera/free_camera.hpp"
@@ -182,7 +183,7 @@ enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasin
 // its stick, walk and zoom keys), then RESET BUTTONS.
 enum ControlsRow {
     kController, kInvertAim, kInvertCamera, kInvertSwimming, kInvertFlying, kStickAim, kMouseAim, kInvertMouseAim,
-    kFirstMappedRow
+    kSlowZoomAim, kFirstMappedRow
 };
 // MOUSE AIM's speeds, percent: how fast the captured mouse aims (frame_input::mouse_speed).
 constexpr int kMouseSpeeds[] = {25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 400};
@@ -753,6 +754,7 @@ void draw_controls_page(uint8_t* rdram, recomp_context* ctx) {
         "STICK AIM  " + std::to_string(conker::frame_input::stick_aim(port)) + "%",
         "MOUSE AIM  " + std::to_string(conker::frame_input::mouse_speed()) + "%",
         std::string("INVERT MOUSE AIM  ") + on_off(conker::frame_input::invert_mouse_aim()),
+        std::string("SLOW ZOOM AIM  ") + on_off(conker::consistent_controls::slow_zoom_aim()),
     };
     for (int i = 0; i < (keys ? input::kKeyRows : input::kMappedButtonCount); i++) {
         const std::string controls = i == g_listening                  ? "..."
@@ -787,6 +789,13 @@ void draw_controls_page(uint8_t* rdram, recomp_context* ctx) {
                : g_controls_row == kInvertCamera   ? "THE STICK PUSHED LEFT TURNS THE VIEW RIGHT"
                : g_controls_row == kInvertMouseAim ? "CONTROLLER 1'S MOUSE PUSHED UP AIMS DOWN"
                                                    : "THE STICK PUSHED UP DIVES AS ON THE N64";
+        if (!conker::switches::consistent_controls().on()) {
+            more = "NEEDS CONSISTENT CONTROLS ON";
+            more_color = kWarningColor;
+        }
+    } else if (g_controls_row == kSlowZoomAim) {
+        info = "AIMING SLOWS AS A SIGHT ZOOMS IN";
+        more = "ONLINE THE HOST'S SETTING IS USED";
         if (!conker::switches::consistent_controls().on()) {
             more = "NEEDS CONSISTENT CONTROLS ON";
             more_color = kWarningColor;
@@ -1476,6 +1485,12 @@ int32_t controls_page(int vertical, int horizontal, bool fresh_horizontal, uint1
                 return 0;
             }
             conker::frame_input::set_invert_mouse_aim(!conker::frame_input::invert_mouse_aim());
+            return kSelectSound;
+        case kSlowZoomAim:
+            if (!toggle) {
+                return 0;
+            }
+            conker::consistent_controls::keep_slow_zoom_aim(!conker::consistent_controls::slow_zoom_aim());
             return kSelectSound;
         case kStickAim: {
             // Left slower, right (or A) faster, stopping at either end.

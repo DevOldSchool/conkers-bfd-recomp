@@ -466,6 +466,7 @@ void reload_input_settings() {
     g_mouse_speed.store(kept_mouse_speed());
     load_inverts();
     load_stick_aims();
+    consistent_controls::reload_slow_zoom_aim();
 }
 
 uint32_t count_reads() { return g_count_calls; }

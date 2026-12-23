@@ -11,4 +11,12 @@ bool enabled();
 // right stick is scaled by STICK AIM only then, not while it turns the view.
 bool stick_aiming(int pad);
 
+// The CONTROLS page's SLOW ZOOM AIM: whether aiming slows down as a sight zooms in, or keeps the
+// N64's speed. Online it is the host's for everyone (a switch that is not local).
+bool slow_zoom_aim();
+// The same, kept in input.cfg.
+void keep_slow_zoom_aim(bool on);
+// Asks input.cfg again (frame_input::reload_input_settings).
+void reload_slow_zoom_aim();
+
 }  // namespace conker::consistent_controls
