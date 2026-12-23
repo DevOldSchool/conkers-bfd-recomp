@@ -41,7 +41,7 @@ patches_for() {
                 rt64-cross-dxc.patch rt64-present-focus.patch rt64-windows-arm64.patch rt64-interpolation.patch \
                 rt64-empty-projection.patch rt64-sprite-rects.patch rt64-pack-reload.patch rt64-wide-msaa.patch rt64-supersampling.patch rt64-present-repeat.patch \
                 rt64-camera-cut.patch rt64-effects-before-present-copy.patch rt64-split-view-overlays.patch rt64-split-view-out-of-lives.patch \
-                rt64-decal-slope.patch rt64-exact-rects.patch rt64-fill-to-scissor.patch rt64-pack-swap.patch rt64-filtered-rects.patch ;;
+                rt64-decal-slope.patch rt64-exact-rects.patch rt64-fill-to-scissor.patch rt64-pack-swap.patch rt64-filtered-rects.patch rt64-png-mipmaps.patch ;;
         lib/N64ModernRuntime/N64Recomp) echo n64modernruntime-n64recomp-jump-tables.patch \
             n64modernruntime-n64recomp-address-window.patch n64modernruntime-n64recomp-float-determinism.patch ;;
         lib/rt64/src/contrib/plume) echo plume-gpu-errors.patch plume-moltenvk-robustness.patch plume-metal-resolve-fence.patch ;;

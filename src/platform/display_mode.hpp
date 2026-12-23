@@ -144,6 +144,11 @@ void request_supersampling(bool on);
 bool sharp_distance();
 void request_sharp_distance(bool on);
 
+// Two smaller levels and anisotropic filtering for minified HD world textures. Independent
+// of the game's own LOD selection above. On by default, saved in display.cfg.
+bool hd_mipmaps();
+void request_hd_mipmaps(bool on);
+
 // Texture packs: whether the packs in conker-recomp-data/texture_packs are used (the built-in sharp
 // text, menus and buttons stay). The GRAPHICS page's TEXTURE PACKS / N64 TEXTURES row and the debug
 // menu's PACKS, for comparing a pack with the game's own textures in place. On by default, saved in

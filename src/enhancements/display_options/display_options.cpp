@@ -2,8 +2,8 @@
 // (A, or a step either way) turns the same page into a GRAPHICS page, the engine drawing only its
 // rows, until B: the display mode (WINDOWED, BORDERLESS, FULL SCREEN), the picture's shape (4:3 or
 // WIDESCREEN), the resolution the picture is drawn at in that mode, the ANTIALIASING, whether the
-// sharper text and menus are drawn (SHARP TEXT or ORIGINAL TEXT), SHARP DISTANCE, TEXTURE PACKS, and
-// the FRAME RATE (src/enhancements/frame_rate), drawn in that order down the page. B there is
+// sharper text and menus are drawn (SHARP TEXT or ORIGINAL TEXT), SHARP DISTANCE, TEXTURE PACKS,
+// ANISOTROPIC FILTERING, and the FRAME RATE (src/enhancements/frame_rate), drawn in that order down the page. B there is
 // taken from the page's buttons (D_8008FDD4 + 0x20, read by func_151DF1BC after the engine) so
 // that it goes back to OPTIONS instead of leaving it. The GRAPHICS row borrows option 10, which
 // the GRAPHICS page's SHARP TEXT row borrows too; opening the page selects its first row, the mode.
@@ -63,6 +63,7 @@
 // longer words would run under them. The engine puts every row 34 pixels below the last; with
 // these rows the page would reach the bottom of the picture, so the display rows are grouped
 // closer together, with more room before CHEATS, and the joysticks follow the same rows.
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <iterator>
@@ -101,7 +102,8 @@ constexpr uint16_t kMenuA = 0x10;                // A on CHEATS opens it
 constexpr uint16_t kMenuB = 0x20;                // B leaves OPTIONS (func_15007668)
 constexpr int8_t kNoLabel = -1;
 constexpr int kStickSpread = 18;                 // extra room on each side of the rows, in pixels
-constexpr int kWideWordSpread = 6;               // and more for the anti-aliasing and distance rows
+constexpr int kWideWordSpread = 6;               // and more for the widest graphics rows
+constexpr int kFilteringClearance = 106;         // half the longest label plus a joystick and a gap
 constexpr int kEngineRowSpacing = 0x22;          // func_151E3344's row pitch on this page
 constexpr int kPageTop = 0x46;                   // the top row's y, as the engine has it: the sound icon clears the heading
 constexpr int kRowYSlot = 0x138;                 // func_151E3344's stack: the row's y (low half)
@@ -138,17 +140,18 @@ Borrowed g_sharp_row{10, 23, 5, {21, 22, 25, 23, 24, 26}, kStringArea + 12 * kSt
 // Option 0 shares string 4 with option 12; string 2 is both options' label, unused while borrowed.
 Borrowed g_volume_row{0, 0, 3, {2, 3, 4, 5}, kStringArea + 17 * kStringStride, {3, 2, 5}};
 Borrowed g_mouse_row{8, 18, 2, {13, 14, 15}, kStringArea + 20 * kStringStride};  // CONTROLS
-// FRAME RATE: option 22's record is two bytes (a special kind) and the table's last, followed by
-// the zero padding before D_800AB690, so for the call it is made a three-value text record that
-// runs two bytes into that padding (saved and put back with the rest). Its strings are 40-42,
-// which nothing on this page draws.
-Borrowed g_rate_row{22, 59, 3, {-63, 127, 0, 0}, kStringArea + 23 * kStringStride, {40, 41, 42}};
-bool g_rate_shown = false;       // this call has the frame rate row
+// The last two options (CHEATS and option 22) have two bytes each, followed by zero
+// padding before D_800AB690. On GRAPHICS they take three and four bytes, so the engine
+// finds option 22 at offset 60. Check both ranges before borrowing and restore all seven
+// bytes afterwards. Strings 16-17 and 40-42 are unused on this page.
+Borrowed g_mipmaps_row{21, 57, 2, {-1, -16, -63}, kStringArea + 26 * kStringStride, {16, 17}};
+Borrowed g_rate_row{22, 60, 3, {127, 0, 0, 0}, kStringArea + 23 * kStringStride, {40, 41, 42}};
 int8_t g_shown_rate = 0;
 bool g_controls_shown = false;   // this call has the controls row
 bool g_distance_shown = false;   // this call has the sharp distance row (option 8 on GRAPHICS)
 int8_t g_shown_distance = 0;     // 0 on, 1 off
 int8_t g_shown_packs = 0;        // 0 on, 1 off
+int8_t g_shown_mipmaps = 0;
 bool g_a_was_held = false;       // controller 1's A at the last call, for a press on that row
 constexpr int8_t kCarouselMiddle = 2;
 constexpr int8_t kVolumeMiddle = 1;
@@ -166,7 +169,7 @@ bool g_graphics_open = false;
 bool g_page_switched = false;  // the joysticks start on the selected row of the new page
 std::chrono::steady_clock::time_point g_last_call;  // to start on OPTIONS when the page is opened again
 constexpr int kGraphicsPageTop = 0x40;
-constexpr int kGraphicsRowSpacing = 17;
+constexpr int kGraphicsRowSpacing = 15;
 
 // The gap below a row, by the option it shows.
 int gap_after(int option) {
@@ -183,7 +186,7 @@ int gap_after(int option) {
 }
 
 // The GRAPHICS page's rows down the page, by option (the engine's own order is the options').
-constexpr int kGraphicsOrder[] = {12, 15, 16, 0, 10, 8, 19, 22};  // mode, shape, resolution, AA, text, distance, packs, rate
+constexpr int kGraphicsOrder[] = {12, 15, 16, 0, 10, 8, 19, 21, 22};  // mode, shape, resolution, AA, text, distance, packs, mipmaps, rate
 
 // The engine places the rows in option order, which puts the volume row (option 0) and the mouse
 // speed row (8) first; on OPTIONS they are drawn under the sound row instead, and the rest keep
@@ -468,7 +471,8 @@ extern "C" void conker_display_options_begin(uint8_t* rdram, recomp_context* ctx
         !record_matches(rdram, g_mode_row) || !record_matches(rdram, g_scale_row) ||
         !record_matches(rdram, g_shape_row) || !record_matches(rdram, g_packs_row) ||
         !record_matches(rdram, g_sharp_row) || !record_matches(rdram, g_volume_row) ||
-        !record_matches(rdram, g_mouse_row)) {
+        !record_matches(rdram, g_mouse_row) || !record_matches(rdram, g_mipmaps_row) ||
+        !record_matches(rdram, g_rate_row)) {
         return;
     }
     // The page opened again (not drawn for a while; B, the only way out of the GRAPHICS page, comes
@@ -480,7 +484,6 @@ extern "C" void conker_display_options_begin(uint8_t* rdram, recomp_context* ctx
     g_last_call = now;
     g_controls_shown = false;
     g_distance_shown = false;
-    g_rate_shown = false;
     g_aa_shown = false;
 
     if (!g_graphics_open) {
@@ -545,16 +548,16 @@ extern "C" void conker_display_options_begin(uint8_t* rdram, recomp_context* ctx
     borrow(rdram, g_packs_row, g_shown_packs, {"TEXTURE PACKS", "N64 TEXTURES"});
     ctx->r4 |= 1u << g_packs_row.option;
 
-    // Not online: the session plays at the host's frame rate.
-    g_rate_shown = !conker::net::active() && !conker::net::in_place() && record_matches(rdram, g_rate_row);
-    if (g_rate_shown) {
-        using conker::frame_rate::Choice;
-        const Choice choice = conker::frame_rate::choice();
-        g_shown_rate = choice == Choice::Sixty ? 1 : choice == Choice::SixtySmooth ? 2 : 0;
-        borrow(rdram, g_rate_row, g_shown_rate,
-               {choice == Choice::ThirtySmooth ? "30 FPS SMOOTH" : "30 FPS", "60 FPS", "60 FPS SMOOTH"});
-        ctx->r4 |= 1u << g_rate_row.option;
-    }
+    g_shown_mipmaps = conker::display::hd_mipmaps() ? 0 : 1;
+    borrow(rdram, g_mipmaps_row, g_shown_mipmaps, {"ANISOTROPIC FILTERING ON", "ANISOTROPIC FILTERING OFF"});
+    ctx->r4 |= 1u << g_mipmaps_row.option;
+
+    using conker::frame_rate::Choice;
+    const Choice choice = conker::frame_rate::choice();
+    g_shown_rate = choice == Choice::Sixty ? 1 : choice == Choice::SixtySmooth ? 2 : 0;
+    borrow(rdram, g_rate_row, g_shown_rate,
+           {choice == Choice::ThirtySmooth ? "30 FPS SMOOTH" : "30 FPS", "60 FPS", "60 FPS SMOOTH"});
+    ctx->r4 |= 1u << g_rate_row.option;
     lay_out(static_cast<uint32_t>(ctx->r4));
     start_sticks(rdram);
     g_selected_before = MEM_BU(0, kseg0(kSelected));
@@ -599,6 +602,10 @@ extern "C" void conker_display_options_end(uint8_t* rdram, recomp_context* /*ctx
         return;
     }
 
+    // Option 21 is ANISOTROPIC FILTERING here. Don't let the caller open CHEATS on A.
+    if (menu_ok && MEM_BU(0, kseg0(kSelected)) == g_mipmaps_row.option) {
+        MEM_HU(kMenuButtons, kseg0(menu)) &= static_cast<uint16_t>(~kMenuA);
+    }
     // B on the GRAPHICS page goes back to OPTIONS, on its GRAPHICS row, instead of leaving.
     if (menu_ok && (MEM_HU(kMenuButtons, kseg0(menu)) & kMenuB) != 0) {
         MEM_HU(kMenuButtons, kseg0(menu)) &= static_cast<uint16_t>(~(kMenuA | kMenuB));
@@ -616,18 +623,16 @@ extern "C" void conker_display_options_end(uint8_t* rdram, recomp_context* /*ctx
         aa_step = static_cast<int8_t>(give_back(rdram, g_volume_row) - kVolumeMiddle);
     }
     const int8_t packs = give_back(rdram, g_packs_row);
+    const int8_t mipmaps = give_back(rdram, g_mipmaps_row);
     int8_t distance = g_shown_distance;
     if (g_distance_shown) {
         g_distance_shown = false;
         distance = give_back(rdram, g_mouse_row);
     }
-    if (g_rate_shown) {
-        g_rate_shown = false;
-        const int8_t rate = give_back(rdram, g_rate_row);
-        if (rate != g_shown_rate) {
-            using conker::frame_rate::Choice;
-            conker::frame_rate::request_choice(rate == 1 ? Choice::Sixty : rate == 2 ? Choice::SixtySmooth : Choice::Thirty);
-        }
+    const int8_t rate = give_back(rdram, g_rate_row);
+    if (rate != g_shown_rate) {
+        using conker::frame_rate::Choice;
+        conker::frame_rate::request_choice(rate == 1 ? Choice::Sixty : rate == 2 ? Choice::SixtySmooth : Choice::Thirty);
     }
     if (sharp_step != 0) {
         conker::display::request_sharp(!conker::display::sharp());
@@ -650,6 +655,8 @@ extern "C" void conker_display_options_end(uint8_t* rdram, recomp_context* /*ctx
         conker::display::request_sharp_distance(distance == 0);
     } else if (packs != g_shown_packs) {
         conker::display::request_texture_packs(packs == 0);
+    } else if (mipmaps != g_shown_mipmaps) {
+        conker::display::request_hd_mipmaps(mipmaps == 0);
     }
 }
 
@@ -659,11 +666,19 @@ extern "C" void conker_display_options_sticks(uint8_t* rdram, recomp_context* ct
     if (g_active && (selected == g_mode_row.option || selected == g_shape_row.option ||
                      selected == g_scale_row.option || selected == g_packs_row.option ||
                      selected == g_sharp_row.option || selected == g_volume_row.option ||
-                     selected == g_mouse_row.option || selected == g_rate_row.option)) {
+                     selected == g_mouse_row.option || selected == g_rate_row.option ||
+                     (g_graphics_open && selected == g_mipmaps_row.option))) {
         ctx->r16 += kStickSpread;
-        // SUPERSAMPLING and BLURRY DISTANCE are the widest words on these pages.
         if (g_graphics_open && (selected == g_volume_row.option || selected == g_mouse_row.option)) {
             ctx->r16 += kWideWordSpread;
+        }
+        if (g_graphics_open) {
+            // The joysticks reach into the neighbouring row. Widen as they approach
+            // TEXTURE PACKS and keep the full filtering label clear through FRAME RATE.
+            const int y = static_cast<int>(ctx->r17);
+            const int remaining = std::max(0, g_option_y[g_packs_row.option] - y);
+            const int clearance = kFilteringClearance - 3 * remaining;
+            ctx->r16 = std::max(static_cast<int>(ctx->r16), clearance);
         }
     }
 }

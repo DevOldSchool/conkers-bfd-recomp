@@ -730,7 +730,12 @@ public:
         const uint32_t copies = conker::display::frame_copy_count();
         tasks_without_copy_ = copies != seen_copies_ ? 0 : tasks_without_copy_ + 1;
         seen_copies_ = copies;
-        update_packs();
+        // Prepare smaller levels on the first load with HD mipmaps enabled. Keep them
+        // cached so subsequent switches only change the sampler.
+        const bool mips = conker::display::hd_mipmaps();
+        const bool prepare_mips = mips && !app_->textureCache->preparePNGMipmaps.exchange(true);
+        app_->textureCache->usePNGMipmaps.store(mips);
+        update_packs(prepare_mips);
         if (widen_font_rects_) {
             widen_font_rects(memory, task_list);
         }
@@ -1093,14 +1098,15 @@ private:
         note_packs(pack_slots_, true, new_pad);
     }
 
-    void update_packs() {
+    // `load_again`: the user's packs need loading again whatever the choice.
+    void update_packs(bool load_again) {
         const PackChoice choice = current_pack_choice();
         if (!packs_loaded_) {
             packs_loaded_ = true;
             packs_ = find_packs();
             load_packs(choice, true);
-        } else if (choice.user != used_packs_.user) {
-            load_packs(choice, true);
+        } else if (load_again || choice.user != used_packs_.user) {
+            load_packs(choice, choice.pad != used_packs_.pad || choice.shown != used_packs_.shown || choice.user != used_packs_.user);
         } else {
             change_packs(choice);
         }

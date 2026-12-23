@@ -7,7 +7,7 @@ off for a run. The summary is in the [README](../README.md#enhancements).
 ## Display options
 
 The OPTIONS page of the title menu has volume, controls and GRAPHICS rows
-under the sound setting. GRAPHICS (A, or left or right) opens a page of eight
+under the sound setting. GRAPHICS (A, or left or right) opens a page of nine
 rows, from WINDOWED to FRAME RATE, drawn the same way in the order below; B
 goes back to OPTIONS.
 
@@ -112,6 +112,21 @@ goes back to OPTIONS.
   sharper text, menus and button pictures stay either way. Each switch loads
   the packs again, so a big pack takes a moment. Saved in display.cfg as
   `texture_packs=`; the debug menu's DEBUG VIEW PACKS row is the same switch.
+* **ANISOTROPIC FILTERING ON** (the default) or **ANISOTROPIC FILTERING OFF**. Use left or
+  right to switch, or press **F6** during play to compare the same view.
+  A custom binding for F6 takes priority. The game saves the choice as
+  `hd_mipmaps` in `display.cfg`.
+
+  RT64 builds half-size and quarter-size copies of eligible PNGs in memory.
+  When a world texture at least 4× the original in both dimensions shrinks
+  on screen, anisotropic filtering helps reduce shimmer while keeping
+  angled surfaces sharp. Close-ups, 2D rectangles, tiles needing custom
+  addressing and DDS packs keep their usual sampling. SHARP DISTANCE is
+  independent.
+
+  If you start with this setting off, turning it on reloads the packs once.
+  The smaller copies add about 31% to eligible textures' unpadded pixel
+  storage. They stay cached when you switch back off for a quick comparison.
 * FRAME RATE: 30 FPS (the original, and the default, since not every machine
   holds 60), 60 FPS ([60 fps](#60-fps)), or 60 FPS SMOOTH (60 fps with
   [smooth motion](#smooth-motion)). Kept in
@@ -268,6 +283,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     pause menu shows its copy of the last frame.
   * PACKS: the GRAPHICS page's TEXTURE PACKS row, ON or OFF.
   * SHARP DISTANCE: the GRAPHICS page's row of that name, ON or OFF.
+  * **ANISOTROPIC FILTERING** controls the same setting as the GRAPHICS page. Use
+    A or left and right here, or press **F6** in game.
 * ENHANCEMENTS: every enhancement that can be switched while the game
   runs, each ON or OFF, starting as its `CONKER_*` variable set it: SHARP
   TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),

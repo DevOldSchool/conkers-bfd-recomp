@@ -40,6 +40,7 @@ std::atomic<int> g_antialiasing_default{4};  // the renderer lowers it to what t
 std::atomic<uint32_t> g_antialiasing_supported{1};
 std::atomic<bool> g_supersampling{false};
 std::atomic<bool> g_sharp_distance{true};
+std::atomic<bool> g_hd_mipmaps{true};
 std::atomic<bool> g_texture_packs{true};
 std::atomic<float> g_rendered_aspect{float(kPictureWidth) / kPictureHeight};
 std::mutex g_save_mutex;
@@ -66,7 +67,7 @@ bool parse_mode(const std::string& text, Mode* mode) {
 
 // display.cfg holds "mode=<name>", "window_scale=<n>", "screen_scale=<n>", "window_widescreen=<0|1>",
 // "screen_widescreen=<0|1>", "sharp=<0|1>", "antialiasing=<1|2|4|8>" (only once chosen),
-// "supersampling=<0|1>", "sharp_distance=<0|1>" and "texture_packs=<0|1>" lines; a scale of 0 is the
+// "supersampling=<0|1>", "sharp_distance=<0|1>", "hd_mipmaps=<0|1>" and "texture_packs=<0|1>". A scale of 0 is the
 // largest.
 void save() {
     std::lock_guard lock(g_save_mutex);
@@ -88,6 +89,7 @@ void save() {
     }
     file << "supersampling=" << (g_supersampling.load() ? 1 : 0) << '\n';
     file << "sharp_distance=" << (g_sharp_distance.load() ? 1 : 0) << '\n';
+    file << "hd_mipmaps=" << (g_hd_mipmaps.load() ? 1 : 0) << '\n';
     file << "texture_packs=" << (g_texture_packs.load() ? 1 : 0) << '\n';
     if (!file) {
         std::fprintf(stderr, "[conker] could not write %s\n", config_path().string().c_str());
@@ -131,6 +133,8 @@ Mode startup_mode() {
             g_supersampling.store(std::atoi(value.c_str()) != 0);
         } else if (key == "sharp_distance") {
             g_sharp_distance.store(std::atoi(value.c_str()) != 0);
+        } else if (key == "hd_mipmaps") {
+            g_hd_mipmaps.store(std::atoi(value.c_str()) != 0);
         } else if (key == "texture_packs") {
             g_texture_packs.store(std::atoi(value.c_str()) != 0);
         }
@@ -283,6 +287,16 @@ void request_supersampling(bool on) {
 }
 
 bool sharp_distance() { return g_sharp_distance.load(); }
+
+bool hd_mipmaps() { return g_hd_mipmaps.load(); }
+
+void request_hd_mipmaps(bool on) {
+    if (g_hd_mipmaps.exchange(on) == on) {
+        return;
+    }
+    std::printf("[conker] HD mipmaps: %s\n", on ? "on" : "off");
+    save();
+}
 
 bool texture_packs() { return g_texture_packs.load(); }
 
