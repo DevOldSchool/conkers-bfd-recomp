@@ -119,7 +119,8 @@ recompiled functions that called it.
   high <y>`, `trigger rumble left <x> right <y>`), as on a pad without Core
   Haptics. `CONKER_VIRTUAL_PAD_ID=<vendor>:<product>` (hex, `054c:0ce6` for a
   DualSense) and `CONKER_VIRTUAL_PAD_NAME=<text>` make the pads pose as
-  another make with a name of their own, to check that the lobby sends only
+  another make with a name of their own: controller 1's connecting then changes
+  the button pictures as the real pad's would, and it checks that the lobby sends only
   the make and model (`tools/net-test/lrun.sh pn` with them in HENV and GENV:
   each view lists the other machine's pad by model and its own by name).
 * **Rumble.** The title menu's "INSERT RUMBLE PAK" banner, which an N64 shows

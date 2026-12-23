@@ -438,6 +438,19 @@ std::string pad_model(SDL_GameController* pad) {
     }
 }
 
+// The make a virtual pad poses as (CONKER_VIRTUAL_PAD_ID), which SDL does not go by: so its connecting
+// changes the button pictures as the real pad's would.
+PadKind posed_kind(SDL_GameController* pad) {
+    switch (SDL_GameControllerGetVendor(pad)) {
+        case 0x045E:
+            return PadKind::Xbox;
+        case 0x054C:
+            return PadKind::PlayStation;
+        default:
+            return PadKind::Other;
+    }
+}
+
 // CONKER_RUMBLE_TEST=1: one second of rumble on connecting, to check the pad without the game.
 void rumble_test(const Port& port) {
     const char* test = std::getenv("CONKER_RUMBLE_TEST");
@@ -456,9 +469,10 @@ void open_pad_extras(Port& port, int device_index) {
         port.name = SDL_GameControllerName(port.pad) ? SDL_GameControllerName(port.pad) : "controller";
         port.model = pad_model(port.pad);
     }
-    port.kind.store(pad_kind(port.pad));
+    const PadKind kind = SDL_JoystickIsVirtual(device_index) == SDL_TRUE ? posed_kind(port.pad) : pad_kind(port.pad);
+    port.kind.store(kind);
     if (&port == &g_port1) {
-        g_pad_kind.store(pad_kind(port.pad));
+        g_pad_kind.store(kind);
     }
 #ifdef __APPLE__
     if (port.pak_rumble_applied) {
