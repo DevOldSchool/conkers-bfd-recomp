@@ -414,6 +414,10 @@ Picture:
   scissor covers it to the last pixel. RT64 places rects half a pixel right and
   down, so with MSAA the black around the death circle left a faint line of the
   scene down the left side of the view, and along its top in a split screen.
+* `rt64-filtered-rects.patch`: a third mode for `rt64-exact-rects.patch`, which
+  draws rects at their exact edges, also smooths a texture pack's picture when
+  it is drawn smaller than its own size. The new-game credit cards use it
+  (`src/fixes/opening_zoom.cpp`), whose thin gold lines shimmered as they grew.
 
 Building and platforms:
 
