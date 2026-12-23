@@ -85,9 +85,11 @@ float g_turn[kPorts] = {};  // degrees right the camera turns this frame, lock o
 bool g_playing = false;
 bool g_aiming[kPorts] = {};  // take_aim was asked this pad hook (this machine's own, see aiming())
 int g_zoom[kPorts] = {};  // steps waiting, + in
-// Signed number of 30 Hz steps remaining on the last wheel input. Positive holds C-up.
+// Signed number of 60 Hz half-steps remaining on the last wheel input. Positive zooms in.
 int g_sight_hold[kPorts] = {};
-int sight_zoom_frames() { return static_cast<int>(conker::feel::number("controls.sight_zoom_frames")); }  // built-in 6
+int sight_zoom_half_steps() {  // built-in 6 steps
+    return 2 * static_cast<int>(conker::feel::number("controls.sight_zoom_frames"));
+}
 // A tank's turret (take_turret_turn): degrees right the mouse has asked of it and the C buttons have
 // not yet turned it, and whether it was asked last frame (otherwise it is dropped).
 float g_turret[kPorts] = {};
@@ -129,7 +131,7 @@ const bool g_snapshot_fields = [] {
         for (int i = 0; i < kPorts; i++) {
             int v;
             std::memcpy(&v, bytes + i * sizeof(int), sizeof(v));
-            if (v < -sight_zoom_frames() || v > sight_zoom_frames()) return false;
+            if (v < -sight_zoom_half_steps() || v > sight_zoom_half_steps()) return false;
         }
         return true;
     });
@@ -212,17 +214,19 @@ int take_sight_zoom(uint8_t* rdram, int port) {
         return 0;
     }
     // Claim the wheel event immediately, before the third-person camera can use it.
-    // Only spend a step of the hold when the sight processes its zoom buttons.
+    // At 60 fps the sight reads its zoom buttons on every other frame, and which one is only known
+    // after the pads are read, so they are held on both.
     int& hold = g_sight_hold[port];
     if (hold == 0 && g_zoom[port] != 0) {
-        hold = g_zoom[port] > 0 ? sight_zoom_frames() : -sight_zoom_frames();
+        hold = g_zoom[port] > 0 ? sight_zoom_half_steps() : -sight_zoom_half_steps();
         g_zoom[port] += g_zoom[port] > 0 ? -1 : 1;
     }
-    if (hold == 0 || !conker::frame_rate::thirty_hz_step(rdram)) {
+    if (hold == 0) {
         return 0;
     }
     const int direction = hold > 0 ? 1 : -1;
-    hold -= direction;
+    const int spent = conker::frame_rate::half_frame(rdram) ? 1 : 2;
+    hold = std::abs(hold) <= spent ? 0 : hold - direction * spent;
     return direction;
 }
 

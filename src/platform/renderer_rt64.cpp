@@ -462,6 +462,12 @@ ultramodern::renderer::SetupResult map_setup_result(RT64::Application::SetupResu
     return ultramodern::renderer::SetupResult::GraphicsDeviceNotFound;
 }
 
+// Whether the C-left and C-right pictures show the right stick swapped (pad_icons::shown): as the
+// camera has it, turned back by controller 1's INVERT CAMERA.
+bool shown_swap() {
+    return conker::input::camera_swapped() != conker::frame_input::inverted(conker::frame_input::Invert::Camera, 0);
+}
+
 class Rt64Renderer final : public ultramodern::renderer::RendererContext {
 public:
     Rt64Renderer(uint8_t* rdram, ultramodern::renderer::WindowHandle window_handle, bool developer_mode) {
@@ -685,14 +691,14 @@ public:
             packs_ = find_packs();
             used_sharp_ = conker::display::sharp();
             used_pad_ = conker::pad_icons::style();
-            used_swap_ = conker::input::camera_swapped();
+            used_swap_ = shown_swap();
             used_shown_ = conker::pad_icons::shown(used_pad_, used_swap_);
             used_user_ = conker::display::texture_packs();
             widen_font_rects_ = use_packs(*app_, packs_, used_sharp_, used_pad_, used_swap_, true);
         } else {
             const bool sharp = conker::display::sharp();
             const conker::pad_icons::Style pad = conker::pad_icons::style();
-            const bool swap = conker::input::camera_swapped();
+            const bool swap = shown_swap();
             // The controls the pictures show change with the CONTROLS page's mapping.
             const conker::pad_icons::Shown shown = conker::pad_icons::shown(pad, swap);
             const bool user = conker::display::texture_packs();

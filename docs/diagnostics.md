@@ -210,8 +210,9 @@ recompiled functions that called it.
 * `CONKER_FRAME_INPUT_LOG=<file>` writes the input record of every game frame,
   the one place the game logic reads its input from
   (src/runtime/frame_input.cpp): the frame number, the VI, then per controller
-  port `flags:buttons,stick x,stick y,right x,right y` (flags 1 connected, 2
-  has a right stick, 4 Rumble Pak; sticks as the game reads them, the right
+  port `flags:buttons,stick x,stick y,right x,right y` (flags, in hex: 1
+  connected, 2 has a right stick, 4 Rumble Pak, the rest in
+  src/runtime/frame_input.hpp; sticks as the game reads them, the right
   stick in steps of 1/127) and each port's mouse as `m<captured>:dx,dy,zoom`
   (four of them; on one machine only port 1's moves, online each machine's
   mouse plays its own port). Its lines match `CONKER_FRAME_LOG`'s one for one.
