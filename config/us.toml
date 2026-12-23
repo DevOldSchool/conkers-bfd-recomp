@@ -2324,6 +2324,23 @@ func = "func_1515D130"
 before_vram = 0x1515D1B4
 text = "{ void conker_60fps_emitter_rate(uint8_t*, float*); conker_60fps_emitter_rate(rdram, &ctx->f10.fl); }"
 
+# New-game credits: remember the list around func_1509629C, which draws a tiled image.
+# A zero-sized effect returns without drawing anything. See src/fixes/opening_zoom.cpp.
+[[patches.hook]]
+func = "func_15169A48"
+before_vram = 0x15169A48
+text = "gpr opening_zoom_start = 0;"
+
+[[patches.hook]]
+func = "func_15169A48"
+before_vram = 0x15169C48
+text = "opening_zoom_start = ctx->r4;"
+
+[[patches.hook]]
+func = "func_15169A48"
+before_vram = 0x15169C50
+text = "{ void conker_opening_zoom(uint8_t*, recomp_context*, gpr); if (opening_zoom_start) conker_opening_zoom(rdram, ctx, opening_zoom_start); }"
+
 # "FOR MATURE AUDIENCES ONLY" (the first boot screen) zooms smoothly: func_151EBB50 queues it,
 # func_15043384 measures it (func_150428D4's width at 0xE4($sp)) and draws its shadow and itself with
 # the exact x in $a1, and func_150417AC notes each glyph's exact left edge ($f20) before rounding it.
