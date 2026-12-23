@@ -248,8 +248,9 @@ void mouse_event(const SDL_Event& event) {
             break;
         case SDL_MOUSEWHEEL:
             if (g_mouse_captured && event.wheel.y != 0) {
-                const int y = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-                add_zoom(y > 0 ? 1 : -1);  // away from you zooms in
+                // As the system scrolls: away from you zooms in, or towards you with natural scrolling
+                // on (SDL_MOUSEWHEEL_FLIPPED), which was reported as inverted when it was undone here.
+                add_zoom(event.wheel.y > 0 ? 1 : -1);
             }
             break;
         case SDL_KEYDOWN:

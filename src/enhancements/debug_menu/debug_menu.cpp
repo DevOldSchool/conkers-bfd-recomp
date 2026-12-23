@@ -33,8 +33,9 @@
 //                      click lets it go (src/enhancements/object_inspector)
 //     ENHANCEMENTS     every enhancement that can be switched while the game runs, on and off
 //                      (src/enhancements/switches.hpp), until the game is closed
-//     CONTROLS         for each controller: INVERT AIM (consistent controls' aim, pushed up to aim
-//                      down), INVERT MOUSE AIM, and the pad's button for each of the game's buttons:
+//     CONTROLS         for each controller: INVERT AIM, CAMERA, SWIMMING and FLYING (what consistent
+//                      controls do, the other way round), STICK AIM, MOUSE AIM, INVERT MOUSE AIM, and
+//                      the pad's button for each of the game's buttons:
 //                      A, then a press on that controller's pad (or controller 1's keyboard, which
 //                      is listed on its own), maps it (taking it off any other),
 //                      R adds another, Z clears it, L puts that button's back; RESET BUTTONS puts
@@ -172,13 +173,17 @@ constexpr int kOnlinePromptY = 196;  // under the door
 constexpr int kSteps[] = {1, 10, 100, 1000};
 
 using Clock = std::chrono::steady_clock;
+using conker::frame_input::Invert;
 
 enum class Page { Main, DebugView, Enhancements, Controls, Mods, Teleport, Spots, Snapshots, Reports, Scene };
 enum MainRow { kDebugView, kEnhancements, kControls, kMods, kTeleport, kLoadSnapshot, kSaveReport, kLoadReport, kLoadScene, kMainRows };
 enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kSharpDistance, kDebugViewRows };
 // The controls page's rows: these, then a row for each of the mapped buttons (for the keyboard, then
 // its stick, walk and zoom keys), then RESET BUTTONS.
-enum ControlsRow { kController, kInvertAim, kStickAim, kMouseAim, kInvertMouseAim, kFirstMappedRow };
+enum ControlsRow {
+    kController, kInvertAim, kInvertCamera, kInvertSwimming, kInvertFlying, kStickAim, kMouseAim, kInvertMouseAim,
+    kFirstMappedRow
+};
 // MOUSE AIM's speeds, percent: how fast the captured mouse aims (frame_input::mouse_speed).
 constexpr int kMouseSpeeds[] = {25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 400};
 // STICK AIM's, percent: how fast the right stick aims (frame_input::stick_aim), per controller.
@@ -741,7 +746,10 @@ void draw_controls_page(uint8_t* rdram, recomp_context* ctx) {
     }
     std::vector<std::string> rows = {
         "CONTROLLER  " + std::to_string(port + 1) + (port != 0 ? "" : keys ? "  KEYBOARD" : "  PAD"),
-        std::string("INVERT AIM  ") + on_off(conker::frame_input::invert_aim(port)),
+        std::string("INVERT AIM  ") + on_off(conker::frame_input::inverted(Invert::Aim, port)),
+        std::string("INVERT CAMERA  ") + on_off(conker::frame_input::inverted(Invert::Camera, port)),
+        std::string("INVERT SWIMMING  ") + on_off(conker::frame_input::inverted(Invert::Swimming, port)),
+        std::string("INVERT FLYING  ") + on_off(conker::frame_input::inverted(Invert::Flying, port)),
         "STICK AIM  " + std::to_string(conker::frame_input::stick_aim(port)) + "%",
         "MOUSE AIM  " + std::to_string(conker::frame_input::mouse_speed()) + "%",
         std::string("INVERT MOUSE AIM  ") + on_off(conker::frame_input::invert_mouse_aim()),
@@ -774,8 +782,11 @@ void draw_controls_page(uint8_t* rdram, recomp_context* ctx) {
     } else if (g_controls_row == kStickAim) {
         info = "HOW FAST THE STICK AIMS";
         more = "LEFT AND RIGHT CHANGE";
-    } else if (g_controls_row == kInvertAim || g_controls_row == kInvertMouseAim) {
-        info = g_controls_row == kInvertAim ? "THE STICK PUSHED UP AIMS DOWN AS ON THE N64" : "CONTROLLER 1'S MOUSE PUSHED UP AIMS DOWN";
+    } else if ((g_controls_row >= kInvertAim && g_controls_row <= kInvertFlying) || g_controls_row == kInvertMouseAim) {
+        info = g_controls_row == kInvertAim        ? "THE STICK PUSHED UP AIMS DOWN AS ON THE N64"
+               : g_controls_row == kInvertCamera   ? "THE STICK PUSHED LEFT TURNS THE VIEW RIGHT"
+               : g_controls_row == kInvertMouseAim ? "CONTROLLER 1'S MOUSE PUSHED UP AIMS DOWN"
+                                                   : "THE STICK PUSHED UP DIVES AS ON THE N64";
         if (!conker::switches::consistent_controls().on()) {
             more = "NEEDS CONSISTENT CONTROLS ON";
             more_color = kWarningColor;
@@ -1447,11 +1458,19 @@ int32_t controls_page(int vertical, int horizontal, bool fresh_horizontal, uint1
             g_controls_device = (g_controls_device + (horizontal != 0 ? horizontal : 1) + kDevices) % kDevices;
             return kMoveSound;
         case kInvertAim:
+        case kInvertCamera:
+        case kInvertSwimming:
+        case kInvertFlying: {
             if (!toggle) {
                 return 0;
             }
-            conker::frame_input::set_invert_aim(port, !conker::frame_input::invert_aim(port));
+            const Invert what = g_controls_row == kInvertAim        ? Invert::Aim
+                                : g_controls_row == kInvertCamera   ? Invert::Camera
+                                : g_controls_row == kInvertSwimming ? Invert::Swimming
+                                                                    : Invert::Flying;
+            conker::frame_input::set_inverted(what, port, !conker::frame_input::inverted(what, port));
             return kSelectSound;
+        }
         case kInvertMouseAim:
             if (!toggle) {
                 return 0;

@@ -1,7 +1,7 @@
 {
   "description": "CONSISTENT CONTROLS in a MULTI match (scene 48, reached through the title's MULTI door on a fresh save; frames count from 2700, the match running). Without the switch each must fail.",
   "covers": [
-    "src/enhancements/consistent_controls/consistent_controls.cpp (match_look, aim_upright in a match)",
+    "src/enhancements/consistent_controls/consistent_controls.cpp (remap and turn_look in a match)",
     "src/enhancements/consistent_controls/mouse_look.cpp (turn_camera, take_turn)"
   ],
   "start": {
@@ -72,6 +72,9 @@
     ],
     "at": 2700
   },
+  "port_flags": [
+    "right_stick_aims"
+  ],
   "switches": {
     "CONSISTENT CONTROLS": 1
   },

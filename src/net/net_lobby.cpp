@@ -51,7 +51,8 @@ enum Type : uint8_t { kProbe = 1, kOffer, kJoin, kReject, kState, kHeartbeat, kS
 // 11: every packet but PROBE and OFFER sealed (net_seal.hpp; magics CKL3, CKNA), join codes with the
 // host key's fingerprint.
 // 12: a session packet carries up to 32 records (session magic CKNB).
-constexpr uint16_t kProtocol = 12;
+// 13: a port's flags are 16 bits: the INVERT settings for the camera, swimming and flying (magic CKNC).
+constexpr uint16_t kProtocol = 13;
 // A PROBE is padded to this size and an OFFER is never bigger than the PROBE it answers, so that a
 // PROBE with a forged sender gets no more sent to that address than it took to send.
 constexpr size_t kProbeSize = 400;

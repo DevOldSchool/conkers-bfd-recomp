@@ -48,7 +48,8 @@ file one case per entry (<file>/<name>), each entry's env merged into the case's
 {"delta": "camera.pitch", "from": 30, "to": 90, "min": 10}: the value changed by at least (or "max": at
 most) that much between the two frames.
 Input: each press holds "buttons", "stick" (left, about +-80), "right" (+-127, +y up) and "mouse" (pixels a
-frame, +y down) from "at" for "hold" frames. "port_flags": ["invert_aim"] sets controller 1's INVERT AIM.
+frame, +y down, and the wheel's steps as a third number) from "at" for "hold" frames. "port_flags": ["right_stick_aims", ...] sets
+controller 1's (PORT_FLAGS).
 {"at": N, "actor_link": [162, 163]}: each character of model 162 keeps to (actor +0x65) one of model 163.
 Values: "u8:", "s8:", "u16:", "s16:", "u32:", "s32:", "f32:" and an address, or "[pointer]+offset" to
 read a pointer first; or a name from NAMES. Results go to build/regress/<case>/ and a summary to
@@ -84,7 +85,10 @@ BUTTONS = {
 }
 PORT_CONNECTED = 0x01
 PORT_RIGHT_STICK = 0x02  # frame_input::Port::kRightStick
-PORT_FLAGS = {"invert_aim": 0x08}  # "port_flags": controller 1's settings that go with its record
+# "port_flags": controller 1's settings that go with its record. Every record made now has right_stick_aims;
+# without it a case plays with the controls of the recordings made before it (consistent_controls.cpp).
+PORT_FLAGS = {"invert_aim": 0x08, "right_stick_aims": 0x40, "invert_swimming": 0x80, "invert_flying": 0x100,
+              "invert_camera": 0x200}
 
 # Game memory worth naming (src/enhancements/pause_save/resume_point.cpp).
 NAMES = {
@@ -230,7 +234,7 @@ def replay_text(case, start, end, switches):
     for frame in range(1, end + 1):
         x, y = sticks[frame]
         rx, ry = rights[frame]
-        mouse = f" m1:{mice[frame][0]},{mice[frame][1]},0" if mice[frame] else " m0:0,0,0"
+        mouse = " m1:{},{},{}".format(*(*mice[frame], 0)[:3]) if mice[frame] else " m0:0,0,0"
         lines.append(f"{frame} 0 {flags:x}:{buttons[frame]:04x},{x},{y},{rx},{ry}{idle}{mouse}" + " m0:0,0,0" * 3)
     return "\n".join(lines) + "\n"
 

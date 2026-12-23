@@ -23,21 +23,28 @@
 namespace conker::frame_input {
 
 struct Port {
-    static constexpr uint8_t kConnected = 0x01;
-    static constexpr uint8_t kRightStick = 0x02;  // a pad holds the port, so it has a right stick
-    static constexpr uint8_t kRumble = 0x04;
-    static constexpr uint8_t kInvertAim = 0x08;  // the player's INVERT AIM (invert_aim below)
+    static constexpr uint16_t kConnected = 0x01;
+    static constexpr uint16_t kRightStick = 0x02;  // a pad holds the port, so it has a right stick
+    static constexpr uint16_t kRumble = 0x04;
+    static constexpr uint16_t kInvertAim = 0x08;  // the player's INVERT AIM (Invert below)
     // The player's CONSISTENT CONTROLS and camera swap: online each player's own, applied to their port
     // on every machine alike (src/enhancements/consistent_controls).
-    static constexpr uint8_t kConsistentControls = 0x10;
-    static constexpr uint8_t kCameraSwap = 0x20;
+    static constexpr uint16_t kConsistentControls = 0x10;
+    static constexpr uint16_t kCameraSwap = 0x20;
+    // Always in a record made now: consistent controls aim everything with the right stick and swim and
+    // fly up with the stick up. A recording from before them has it clear and plays with the controls
+    // it was made with.
+    static constexpr uint16_t kRightStickAims = 0x40;
+    static constexpr uint16_t kInvertSwimming = 0x80;
+    static constexpr uint16_t kInvertFlying = 0x100;
+    static constexpr uint16_t kInvertCamera = 0x200;
 
     uint16_t buttons = 0;  // N64 bits (conker::input::kA...), scripted presses included
     int8_t stick_x = 0;    // as the PIF answers it: about +-80, +y up
     int8_t stick_y = 0;
     int8_t right_x = 0;    // [-1, 1] in steps of 1/127, +y up
     int8_t right_y = 0;
-    uint8_t flags = 0;
+    uint16_t flags = 0;
 };
 
 // A port's mouse (and zoom keys), since the frame before. On one machine only controller 1 has
@@ -101,12 +108,17 @@ constexpr int kMaxStickAim = 200;
 int stick_aim(int port);
 void set_stick_aim(int port, int percent);
 
-// The debug menu's CONTROLS page, kept in input.cfg too. INVERT AIM, per port, turns the stick's aim
-// the other way (pushed up aims down, as on the N64) wherever consistent controls aim it; it goes
-// into the record as Port::kInvertAim. INVERT MOUSE AIM turns controller 1's mouse's aim the other
-// way, as its motion goes into the record.
-bool invert_aim(int port);
-void set_invert_aim(int port, bool on);
+// The debug menu's CONTROLS page, kept in input.cfg too. Each turns what consistent controls do with
+// a port's stick the other way, and goes into the record as its Port flag:
+//   Aim       pushed up aims down, as on the N64
+//   Camera    pushed left turns the view right, as the N64's C-left does
+//   Swimming  under water, pushed up dives, as on the N64
+//   Flying    as the bat, pushed up dives, as on the N64
+// INVERT MOUSE AIM turns controller 1's mouse's aim the other way, as its motion goes into the record.
+enum class Invert { Aim, Camera, Swimming, Flying };
+constexpr int kInverts = 4;
+bool inverted(Invert what, int port);
+void set_inverted(Invert what, int port, bool on);
 bool invert_mouse_aim();
 void set_invert_mouse_aim(bool on);
 

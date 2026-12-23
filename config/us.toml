@@ -1259,10 +1259,11 @@ text = "{ void conker_60fps_step_ticks(uint8_t*, gpr*); conker_60fps_step_ticks(
 
 # A sight adds the stick's response to its target yaw and pitch each frame. The follow-through
 # already uses the camera delta. C-up/down zoom in discrete steps, also used by the mouse wheel.
+# Zoomed in, the angles are cut first so the aim keeps its speed on screen (consistent_controls.cpp).
 [[patches.hook]]
 func = "func_15126378"
 before_vram = 0x15126EA0
-text = "{ void conker_60fps_sight(uint8_t*, recomp_context*); conker_60fps_sight(rdram, ctx); }"
+text = "{ void conker_sight_zoom_aim(uint8_t*, recomp_context*); void conker_60fps_sight(uint8_t*, recomp_context*); conker_sight_zoom_aim(rdram, ctx); conker_60fps_sight(rdram, ctx); }"
 
 [[patches.hook]]
 func = "func_15126378"
