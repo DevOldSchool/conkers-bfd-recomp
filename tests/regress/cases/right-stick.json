@@ -639,6 +639,61 @@
       ]
     },
     {
+      "name": "mounted-gun-zoomed-aims-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 119,
+          "to": 129,
+          "min": -21,
+          "max": -19.5
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
+    },
+    {
       "name": "mounted-gun-zoomed-tilts-slower",
       "description": "The same up and down, where the N64 does not slow at all",
       "start": {
@@ -690,6 +745,61 @@
       ]
     },
     {
+      "name": "mounted-gun-zoomed-tilts-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            0,
+            127
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x178",
+          "from": 119,
+          "to": 129,
+          "min": -27.5,
+          "max": -26.5
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
+    },
+    {
       "name": "tank-sight-zoomed-aims-slower",
       "description": "Scene 14, aiming the story tank's gun (R) zoomed all the way in",
       "start": {
@@ -738,6 +848,60 @@
           "max": -6
         }
       ]
+    },
+    {
+      "name": "tank-sight-zoomed-aims-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene14-20261027-215438"
+      },
+      "frames": 320,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 200,
+          "hold": 200,
+          "buttons": "R"
+        },
+        {
+          "at": 240,
+          "hold": 57,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 300,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 299,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 299,
+          "to": 309,
+          "min": -9.8,
+          "max": -8.8
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
     },
     {
       "name": "mounted-gun-wheel-away-zooms-in",

@@ -33,7 +33,7 @@
 // Aiming through a sight zoomed in: the N64 slows the stick a little as the picture grows (hardly at
 // all on a mounted gun), so the target crosses the screen faster and faster. Here zooming in keeps the
 // speed on screen below what the sight opens with, down to half of it (conker_sight_zoom_aim), for
-// the stick and the mouse.
+// the stick and the mouse. SLOW ZOOM AIM off (or CONKER_SLOW_ZOOM_AIM=0) keeps the N64's speed.
 //
 // Swimming under water and flying as the bat (Count Batula): the N64's stick is a plane's, pushed up
 // to dive (func_1504B0FC and func_150F34F4). It is turned over, so up goes up. At the water's surface
@@ -83,6 +83,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -94,6 +95,7 @@
 #include "enhancements/status.hpp"
 #include "enhancements/switches.hpp"
 #include "platform/input.hpp"
+#include "platform/input_config.hpp"
 #include "runtime/exact_math.hpp"
 #include "runtime/frame_input.hpp"
 #include "runtime/test_off.hpp"
@@ -175,6 +177,16 @@ std::atomic<bool> g_enabled{[] {
 }();
 
 bool consistent_controls_enabled() { return g_enabled.load(std::memory_order_relaxed); }
+
+// SLOW ZOOM AIM: input.cfg's "slow_zoom_aim=0" turns it off, CONKER_SLOW_ZOOM_AIM sets it for one run.
+bool kept_slow_zoom_aim() {
+    if (const char* value = std::getenv("CONKER_SLOW_ZOOM_AIM"); value != nullptr && value[0] != '\0') {
+        return value[0] != '0';
+    }
+    return conker::input_config::get("slow_zoom_aim") != "0";
+}
+
+std::atomic<bool> g_slow_zoom_aim{kept_slow_zoom_aim()};
 
 // Online every player's own CONSISTENT CONTROLS and camera swap, from their port's record, so that
 // every machine rewrites each pad alike; otherwise this machine's.
@@ -710,7 +722,7 @@ extern "C" void conker_sight_zoom_aim(uint8_t* rdram, recomp_context* ctx) {
     const int view = MEM_BU(kCameraView, kseg0(camera));
     const int pad = view < 4 ? player_pad(rdram, view) : -1;
     if (pad < 0 || !controls_on(pad) || !port_flag(pad, conker::frame_input::Port::kRightStickAims) ||
-        conker::test_off("sight_zoom_aim")) {
+        !conker::consistent_controls::slow_zoom_aim() || conker::test_off("sight_zoom_aim")) {
         return;
     }
     const float angle = read_float(rdram, static_cast<uint32_t>(MEM_W(0, kseg0(kViews))) + view * kViewSize + kViewAngle);
@@ -745,13 +757,31 @@ extern "C" void conker_sight_zoom_aim(uint8_t* rdram, recomp_context* ctx) {
 
 nlohmann::json conker::status::consistent_controls() {
     return enhancement("consistent_controls", "Consistent controls", consistent_controls_enabled(),
-                       "CONKER_CONSISTENT_CONTROLS");
+                       "CONKER_CONSISTENT_CONTROLS", {{"slow_zoom_aim", conker::consistent_controls::slow_zoom_aim()}});
 }
 
 bool conker::consistent_controls::enabled() { return consistent_controls_enabled(); }
 
 bool conker::consistent_controls::stick_aiming(int pad) {
     return pad >= 0 && pad < 4 && g_stick_aimed[pad].load(std::memory_order_relaxed);
+}
+
+bool conker::consistent_controls::slow_zoom_aim() { return g_slow_zoom_aim.load(std::memory_order_relaxed); }
+
+void conker::consistent_controls::keep_slow_zoom_aim(bool on) {
+    if (g_slow_zoom_aim.exchange(on) == on) {
+        return;
+    }
+    std::printf("[conker] slow zoom aim %s\n", on ? "on" : "off");
+    conker::input_config::set("slow_zoom_aim", on ? "" : "0");
+}
+
+void conker::consistent_controls::reload_slow_zoom_aim() { g_slow_zoom_aim.store(kept_slow_zoom_aim()); }
+
+conker::switches::Switch conker::switches::slow_zoom_aim() {
+    // The host's online, as it changes how fast everyone's sight turns. Setting it here does not keep
+    // it, so a session does not write over this machine's own.
+    return {"SLOW ZOOM AIM", conker::consistent_controls::slow_zoom_aim, [](bool on) { g_slow_zoom_aim.store(on); }};
 }
 
 conker::switches::Switch conker::switches::consistent_controls() {

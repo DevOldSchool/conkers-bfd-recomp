@@ -273,7 +273,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),
   WIDESCREEN CULLING, SKIP INTRO, SKIP CUTSCENES, PAUSE SAVE AND LOAD, EXIT
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
-  DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, PAD BUTTONS,
+  DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the
+  CONTROLS page's, here only until the game is closed), PAD BUTTONS,
   60 FPS, SMOOTH MOTION, MY VIEW (online: only your own
   view and sounds, see docs/online-play.md) and UNCENSORED, in a list like LOAD REPORT's
   (nine rows at a time, scrolling). A or left and right switch the chosen one.
@@ -312,6 +313,10 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     camera stays at 0.15 degrees a pixel. 200% is the default.
     `CONKER_MOUSE_SENSITIVITY` (a scale, 2 for 200%) sets it for one run.
   * INVERT MOUSE AIM: the same for controller 1's mouse.
+  * SLOW ZOOM AIM, on by default: aiming slows down as a sight zooms in (see
+    [consistent controls](#consistent-controls)). One setting for every
+    controller. Off, a zoomed sight aims at the N64's speed. Online the
+    host's is used, and yours is back after the session.
   * A row for each of the game's buttons (A, B, Z, START, L, R, the D-pad,
     C-UP, C-DOWN, C-LEFT and C-RIGHT, which are the right stick pushed that
     way and turn the view, and GRENADE IN MULTI, Triangle or Y) with the pad's
@@ -331,7 +336,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     back as in the README's table.
   All are kept in `conker-recomp-data/input.cfg` (`map1=a:a;b:x,b;...`,
   `keys=a:44;...` by SDL scancode, `invert_aim1=1`, `invert_camera1=1`,
-  `invert_swimming1=1`, `invert_flying1=1`, `invert_mouse_aim=1`).
+  `invert_swimming1=1`, `invert_flying1=1`, `invert_mouse_aim=1`,
+  `slow_zoom_aim=0`).
   The debug menu itself reads controller 1 and the keys as the README's
   table has them, so it can always be steered back. The button pictures in the menus and
   speech bubbles show what each button is mapped to (any Xbox or
@@ -601,8 +607,11 @@ place to the next, and aims like a plane, pushing up to look down.
   * Zoomed in through a sight, aiming slows down more than on the N64, the
     further in the slower, with the stick and the mouse alike: about half the
     N64's speed on a mounted gun zoomed all the way in. Without zoom it is the
-    N64's. `controls.sight_zoom_slow` in `feel.cfg` sets how much (0 is the
-    N64's; online play always uses the built-in 1).
+    N64's. SLOW ZOOM AIM on the CONTROLS page (or `CONKER_SLOW_ZOOM_AIM=0`)
+    turns this off, for the N64's speed at every zoom; online the host's
+    setting is used for everyone. `controls.sight_zoom_slow` in `feel.cfg`
+    sets how much it slows (0 is the N64's; online play always uses the
+    built-in 1).
   * The sideways jump off Heist's B pads.
 * With a gun out but not aimed, and on foot in a multiplayer match, the right
   stick (or the mouse) turns Conker and the view with him. D-pad left and
