@@ -13,10 +13,10 @@ online version. Turn off code mods before hosting or joining. On desktop,
 **RESTART WITHOUT MODS** in the lobby disables them for one run.
 
 Desktop players should use the same release. PS5 releases have their own
-numbering. For example, [PS5 release 00.001.003](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/releases/tag/00.001.003)
-plays with [desktop release v0.1.3-beta.1](https://github.com/DevOldSchool/conkers-bfd-recomp/releases/tag/v0.1.3-beta.1).
+numbering. For example, [PS5 release 00.001.004](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/releases/tag/00.001.004)
+plays with [desktop release v0.1.4-beta.1](https://github.com/DevOldSchool/conkers-bfd-recomp/releases/tag/v0.1.4-beta.1).
 To check another PS5 release, open
-[`tools/ps5/main-version`](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/blob/00.001.003/tools/ps5/main-version)
+[`tools/ps5/main-version`](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/blob/00.001.004/tools/ps5/main-version)
 at that release's tag in the PS5 repository. The first value is the desktop
 version to use.
 
