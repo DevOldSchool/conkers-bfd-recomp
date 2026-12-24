@@ -2636,6 +2636,8 @@ extern "C" void conker_resume_start(uint8_t* rdram, recomp_context* ctx) {
 // event), to their status (D_800D2E70, 1 running, 3 done) and to the cutscene slots (D_800C35EA) is
 // printed with the scene and the frame, so a split's end can be read off a play-through. Named
 // events carry the game's name for them (the table at D_80087430, 0x14 bytes each, the name first).
+// The game copies the flags to another place in the heap at random as it starts event scripts
+// (func_1509C120), often on the frame an event ends, so the pointer changing says nothing about them.
 namespace {
 
 constexpr uint32_t kEventFlagsPointer = 0x800D2E4C;
@@ -2646,7 +2648,6 @@ constexpr int kEventFlagBytes = 0x1B;
 constexpr int kCutsceneSlots = 4;
 
 struct EventLog {
-    uint32_t flags_at = 0;
     std::array<uint8_t, kEventFlagBytes> flags{};
     std::array<uint8_t, kEventCount> status{};
     std::array<uint8_t, kCutsceneSlots> cutscenes{};
@@ -2698,7 +2699,7 @@ void log_events(uint8_t* rdram) {
         cutscenes[i] = MEM_BU(0, kseg0(kCutscenePlaying + static_cast<uint32_t>(i)));
     }
     const int scene = MEM_W(0, kseg0(0x800BE9F0));
-    if (log.primed && flags_at == log.flags_at) {
+    if (log.primed) {
         for (int event = 0; event < kEventFlagBytes * 8; event++) {
             const bool was = (log.flags[event >> 3] >> (event & 7)) & 1;
             const bool now = (flags[event >> 3] >> (event & 7)) & 1;
@@ -2721,7 +2722,6 @@ void log_events(uint8_t* rdram) {
         }
         std::fflush(stdout);
     }
-    log.flags_at = flags_at;
     log.flags = flags;
     log.status = status;
     log.cutscenes = cutscenes;
