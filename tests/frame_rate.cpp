@@ -28,6 +28,12 @@ int main() {
             MEM_B(0, kseg0(kHalfSteps)) = step;
             assert(conker_60fps_script_miss(rdram, args, script, cursor) == (active && !step ? 10 : 0));
             assert(conker_60fps_script_miss(rdram, args, script + 2, cursor) == 0);
+            // func_1501E400's countdown: the one it is about to take away is added first.
+            for (int count : {0, 1, 2}) {
+                MEM_B(0, kseg0(kSceneCountdown)) = count;
+                conker_60fps_scene_countdown(rdram);
+                assert(MEM_BU(0, kseg0(kSceneCountdown)) == (active && !step && count ? count + 1 : count));
+            }
             for (int phase : {0, 1, 2, 3}) {
                 float decay = 0.02f;
                 conker_60fps_pickup_decay(rdram, phase, &decay);

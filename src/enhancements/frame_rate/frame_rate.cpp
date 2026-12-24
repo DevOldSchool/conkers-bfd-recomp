@@ -50,6 +50,7 @@ constexpr int32_t kWakeMessage = 7;
 constexpr int kMessageSlot = 0x64;  // func_800049E0 receives into sp+0x64
 constexpr uint32_t kFrameTicks = 0x800BE9E4;    // D_800BE9E4: retraces this frame steps by
 constexpr uint32_t kHalfSteps = 0x800BE9A0;     // D_800BE9A0: 30 Hz steps this frame (u8), 0 or 1 at 60 fps
+constexpr uint32_t kSceneCountdown = 0x800C3A58;  // D_800C3A58 (u8), counted down by func_1501E400
 constexpr uint32_t kFrameDelta = 0x800BE9A4;    // D_800BE9A4: the same as a float, 1.0 = 1/30 s
 constexpr uint32_t kScene = 0x800BE9F0;         // D_800BE9F0
 constexpr uint32_t kPlayerObject = 0x80088720;  // D_80088720: Conker's object, position at +0x14
@@ -514,6 +515,17 @@ extern "C" void conker_60fps_chance_float(uint8_t* rdram, recomp_context* ctx) {
 extern "C" void conker_60fps_countdown(uint8_t* rdram, gpr* count) {
     if (!conker::frame_rate::thirty_hz_step(rdram)) {
         *count = static_cast<gpr>(static_cast<int32_t>(*count) + 1);
+    }
+}
+
+// D_800C3A58, a byte func_1501E400 counts down to 0 at its start: a new scene sets it to 2, and
+// func_15065A5C tests it in some player states. Called right before each call of func_1501E400
+// rather than from inside it, as mods cannot hook a function the port has a hook in and the Speedrun
+// mod hooks this one. On a frame that takes no 30 Hz step it adds the 1 the function takes away.
+extern "C" void conker_60fps_scene_countdown(uint8_t* rdram) {
+    const uint8_t count = MEM_BU(0, kseg0(kSceneCountdown));
+    if (count != 0 && !conker::frame_rate::thirty_hz_step(rdram)) {
+        MEM_B(0, kseg0(kSceneCountdown)) = static_cast<uint8_t>(count + 1);
     }
 }
 
