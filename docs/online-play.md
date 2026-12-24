@@ -81,7 +81,7 @@ The host's settings that change how the game plays (widescreen, draw distance,
 full detail, MP characters, UNCENSORED, the skips, SLOW ZOOM AIM) are used by everyone, and the lobby
 shows which differ from yours. A match plays at 30 fps whatever FRAME RATE
 says: not every machine keeps 60, and every player waits for the slowest
-(SMOOTH MOTION stays each player's own). The rest of your controls, pad buttons, haptics,
+(FRAME INTERPOLATION stays each player's own). The rest of your controls, pad buttons, haptics,
 window and volume stay yours. The session plays on a copy of the host's save,
 so nobody's own save changes.
 

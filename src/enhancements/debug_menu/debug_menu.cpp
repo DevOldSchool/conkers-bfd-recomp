@@ -863,6 +863,16 @@ void step_antialiasing(int direction) {
     conker::display::request_supersampling(choice.supersample);
 }
 
+std::vector<std::string> debug_view_rows() {
+    return {std::string("SHOW FPS  ") + on_off(g_show_fps),
+            std::string("SHOW POSITION  ") + on_off(g_show_position),
+            std::string("INSPECT  ") + on_off(conker::inspector::active()),
+            std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
+            "AA  " + antialiasing_words(),
+            std::string("PACKS  ") + on_off(conker::display::texture_packs()),
+            std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance())};
+}
+
 void draw_page(uint8_t* rdram, recomp_context* ctx) {
     char text[kTextSize];
     switch (g_page) {
@@ -875,15 +885,7 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
             break;
         case Page::DebugView:
             draw_title(rdram, ctx, "DEBUG VIEW");
-            draw_rows(rdram, ctx,
-                      {std::string("SHOW FPS  ") + on_off(g_show_fps),
-                       std::string("SHOW POSITION  ") + on_off(g_show_position),
-                       std::string("INSPECT  ") + on_off(conker::inspector::active()),
-                       std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
-                       "AA  " + antialiasing_words(),
-                       std::string("PACKS  ") + on_off(conker::display::texture_packs()),
-                       std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance())},
-                      g_view_row, 0, kDebugViewRows);
+            draw_rows(rdram, ctx, debug_view_rows(), g_view_row, 0, kDebugViewRows);
             break;
         case Page::Enhancements: {
             std::snprintf(text, sizeof(text), "ENHANCEMENTS  %d/%d", g_switch_row + 1,
@@ -1378,6 +1380,7 @@ int32_t debug_view_page(int vertical, int horizontal, bool fresh_horizontal, uin
             conker::display::request_sharp_distance(!conker::display::sharp_distance());
             break;
     }
+    std::printf("[conker] debug menu: %s\n", debug_view_rows()[static_cast<size_t>(g_view_row)].c_str());
     return kSelectSound;
 }
 

@@ -1,5 +1,5 @@
-// The 60 fps mode and smooth motion (frame_rate.cpp), for other enhancements that count frames and
-// for the OPTIONS page's FRAME RATE row.
+// The 60 fps mode and frame interpolation (frame_rate.cpp), for other enhancements that count frames and
+// for the GRAPHICS page's FRAME RATE and FRAME INTERPOLATION rows.
 #pragma once
 
 #include <cstdint>
@@ -17,15 +17,12 @@ bool thirty_hz_step(uint8_t* rdram);
 // says otherwise). Online matches always run at 30 fps.
 bool sixty_fps();
 
-// Smooth motion: RT64 draws pictures between the game's frames, up to the display's refresh rate
+// Frame interpolation: RT64 draws pictures between the game's frames, up to the display's refresh rate
 // (src/platform/renderer_rt64.cpp). Only what this machine shows; the game itself is unchanged.
 bool smooth();
 
-// The FRAME RATE row's settings. ThirtySmooth is only reached through CONKER_* variables or the
-// debug menu; the row offers the other three.
-enum class Choice { Thirty, Sixty, SixtySmooth, ThirtySmooth };
-Choice choice();
-// Sets and saves them (conker-recomp-data/frame_rate.cfg).
-void request_choice(Choice choice);
+// Each sets one of the two and saves both (conker-recomp-data/frame_rate.cfg).
+void request_sixty_fps(bool on);
+void request_smooth(bool on);
 
 }  // namespace conker::frame_rate

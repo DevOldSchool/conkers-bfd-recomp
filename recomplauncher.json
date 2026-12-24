@@ -168,7 +168,7 @@
     },
     {
       "id": "smooth",
-      "label": "Motion smoothing",
+      "label": "Frame interpolation",
       "group": "Performance",
       "in": "frame_rate",
       "defaults": { "smooth": "0" },

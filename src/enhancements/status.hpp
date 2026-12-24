@@ -29,7 +29,7 @@ nlohmann::json intro_skip();
 nlohmann::json max_detail();
 nlohmann::json draw_distance();
 nlohmann::json frame_rate();
-nlohmann::json smooth_motion();  // src/enhancements/frame_rate/frame_rate.cpp
+nlohmann::json frame_interpolation();  // src/enhancements/frame_rate/frame_rate.cpp
 nlohmann::json my_view();
 nlohmann::json rumble_banner();
 nlohmann::json haptics();

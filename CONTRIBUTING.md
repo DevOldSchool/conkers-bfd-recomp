@@ -64,6 +64,10 @@ explains how the pieces fit together.
   anywhere; the others need reports that are kept private, so a maintainer runs those, and CI runs
   them all on `main`. A fix that has a case gets a `test_off`
   name, so the case can show it sees the bug.
+* `tools/settings_test.py` changes every setting in the RT64 build and fails on a freeze or crash
+  (see [docs/diagnostics.md](docs/diagnostics.md), Window and display). Run it after a change to a
+  setting, a menu row or an RT64 patch; a new menu row goes in its lists. CI has no GPU, so it does not
+  run there.
 * The checks CI runs on a pull request run locally too:
 
   ```sh

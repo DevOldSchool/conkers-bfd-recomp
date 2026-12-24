@@ -7,9 +7,9 @@ off for a run. The summary is in the [README](../README.md#enhancements).
 ## Display options
 
 The OPTIONS page of the title menu has volume, controls and GRAPHICS rows
-under the sound setting. GRAPHICS (A, or left or right) opens a page of eight
-rows, from WINDOWED to FRAME RATE, drawn the same way in the order below; B
-goes back to OPTIONS.
+under the sound setting. GRAPHICS (A, or left or right) opens a page of nine
+rows, from WINDOWED to FRAME INTERPOLATION, drawn the same way in the order
+below; B goes back to OPTIONS.
 
 * VOLUME, from OFF to 100% in steps of 10%, stopping at either end. It turns
   down what the game plays (the sound effects, music and speech together),
@@ -83,7 +83,7 @@ goes back to OPTIONS.
   as well, and averages each 2x2 block down to the chosen size, which
   smooths every edge, and shimmering texture detail too, far more. It costs
   about four times the GPU work: in a 1920x1080 window on an M1 Pro at 60
-  FPS SMOOTH, 104 pictures a second were shown instead of 115 and input
+  fps with frame interpolation, 104 pictures a second were shown instead of 115 and input
   took about 12 ms longer to show; three times the resolution was too much
   (47 game frames a second). RT64 lined a downsampled picture up for its
   native size, which moved a supersampled one up to a few pixels to the left
@@ -113,10 +113,12 @@ goes back to OPTIONS.
   the packs again, so a big pack takes a moment. Saved in display.cfg as
   `texture_packs=`; the debug menu's DEBUG VIEW PACKS row is the same switch.
 * FRAME RATE: 30 FPS (the original, and the default, since not every machine
-  holds 60), 60 FPS ([60 fps](#60-fps)), or 60 FPS SMOOTH (60 fps with
-  [smooth motion](#smooth-motion)). Kept in
+  holds 60) or 60 FPS ([60 fps](#60-fps)). Kept in
   `conker-recomp-data/frame_rate.cfg`. Not online, where the session plays at
   the host's frame rate.
+* FRAME INTERPOLATION ON or OFF (the default): pictures drawn between the
+  game's frames, up to the display's refresh rate
+  ([frame interpolation](#frame-interpolation)). Kept in the same file.
 
 The window and the screen-covering modes each keep their own resolution,
 shape and fill. F11, Cmd+Enter, Alt+Enter or Ctrl+Cmd+F switch between the
@@ -275,7 +277,7 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
   DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the
   CONTROLS page's, here only until the game is closed), PAD BUTTONS,
-  60 FPS, SMOOTH MOTION, MY VIEW (online: only your own
+  60 FPS, FRAME INTERPOLATION, MY VIEW (online: only your own
   view and sounds, see docs/online-play.md) and UNCENSORED, in a list like LOAD REPORT's
   (nine rows at a time, scrolling). A or left and right switch the chosen one.
   SHARP TEXT and WIDESCREEN are the OPTIONS rows' settings and are kept in
@@ -785,9 +787,9 @@ checked random calls in two-player MULTI matches (`CONKER_ROLL_LOG`,
 [diagnostics.md](diagnostics.md)).
 There may still be differences in situations those runs did not reach.
 
-## Smooth motion
+## Frame interpolation
 
-Off by default (60 FPS SMOOTH on the GRAPHICS page; `CONKER_SMOOTH=0` or `1` for
+Off by default (FRAME INTERPOLATION on the GRAPHICS page; `CONKER_SMOOTH=0` or `1` for
 one run). RT64 draws pictures between the game's frames, up to the display's
 refresh rate: on a 120 Hz display, two pictures for each frame at 60 fps or four
 at 30 fps. It matches each frame's draw calls with the last one's and blends
