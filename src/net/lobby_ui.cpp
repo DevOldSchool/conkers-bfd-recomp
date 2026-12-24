@@ -102,6 +102,7 @@ std::atomic<uint64_t> g_opened_at{0};
 
 SDL_Window* g_window = nullptr;
 
+#if CONKER_SCRIPTED_INPUT
 // CONKER_LOBBY_SCRIPT.
 struct Step {
     int64_t at = 0;
@@ -110,6 +111,7 @@ struct Step {
 };
 std::vector<Step> g_script;
 size_t g_script_next = 0;
+#endif
 
 uint64_t ticks() { return SDL_GetTicks64(); }
 
@@ -125,6 +127,13 @@ std::string upper(std::string text) {
     return text;
 }
 
+void set_name_text(const std::string& name) {
+    lobby::set_name(name);
+    std::lock_guard lock(g_mutex);
+    g_name = lobby::name();
+}
+
+#if CONKER_SCRIPTED_INPUT
 // --- the script -------------------------------------------------------------------------------------
 
 void load_script() {
@@ -191,12 +200,6 @@ std::string describe(const lobby::View& v) {
         out += "notice " + v.notice + "\n";
     }
     return out;
-}
-
-void set_name_text(const std::string& name) {
-    lobby::set_name(name);
-    std::lock_guard lock(g_mutex);
-    g_name = lobby::name();
 }
 
 void run_script() {
@@ -282,6 +285,7 @@ void run_script() {
         }
     }
 }
+#endif
 
 // --- the page (game thread) -------------------------------------------------------------------------
 
@@ -847,7 +851,9 @@ void set_window(SDL_Window* window) {
         g_name = lobby::name();
         g_target = lobby::last_join();
     }
+#if CONKER_SCRIPTED_INPUT
     load_script();
+#endif
     if (conker::net::lobby_at_boot()) {
         open();
     }
@@ -963,9 +969,11 @@ bool handle_event(const SDL_Event& event) {
 }
 
 void update() {
+#if CONKER_SCRIPTED_INPUT
     if (!g_script.empty() && g_opened_at.load() != 0) {
         run_script();
     }
+#endif
     // The session the lobby started is on: the page gives the game back.
     static InPlace was = InPlace::kNone;
     const InPlace session = conker::net::in_place_state(nullptr);

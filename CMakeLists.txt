@@ -229,6 +229,14 @@ target_include_directories(ConkersBadFurDayRecompiled PRIVATE
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty/miniz"
 )
 target_link_libraries(ConkersBadFurDayRecompiled PRIVATE ConkerRecompiled librecomp ultramodern miniz)
+# Scripted input that counts as a player's own, so online too: CONKER_VIRTUAL_PAD, CONKER_PRESS_START,
+# CONKER_PRESS_A and CONKER_LOBBY_SCRIPT (docs/diagnostics.md). For tests only (tools/net-test,
+# tests/online_input.py): the packaging scripts refuse a build with it (tools/check_scripted_input.py).
+# It changes nothing online play compares, so such a build plays with an ordinary one.
+option(CONKER_SCRIPTED_INPUT "Test builds: take scripted input (virtual pads, scripted presses and lobby)" OFF)
+if(CONKER_SCRIPTED_INPUT)
+    target_compile_definitions(ConkersBadFurDayRecompiled PRIVATE CONKER_SCRIPTED_INPUT=1)
+endif()
 # The build a debug report names (src/enhancements/debug_menu): build_version.h, from git describe
 # on every build (tools/build_version.cmake).
 set(CONKER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")

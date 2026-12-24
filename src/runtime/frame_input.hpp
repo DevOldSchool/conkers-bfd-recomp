@@ -39,7 +39,7 @@ struct Port {
     static constexpr uint16_t kInvertFlying = 0x100;
     static constexpr uint16_t kInvertCamera = 0x200;
 
-    uint16_t buttons = 0;  // N64 bits (conker::input::kA...), scripted presses included
+    uint16_t buttons = 0;  // N64 bits (conker::input::kA...), a test build's scripted presses included
     int8_t stick_x = 0;    // as the PIF answers it: about +-80, +y up
     int8_t stick_y = 0;
     int8_t right_x = 0;    // [-1, 1] in steps of 1/127, +y up

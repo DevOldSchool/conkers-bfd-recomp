@@ -262,9 +262,11 @@ Port sample_port(int index) {
     float x = 0.0f;
     float y = 0.0f;
     conker::input::read(&port.buttons, &x, &y, index);
+#if CONKER_SCRIPTED_INPUT
     if (index == 0) {
         port.buttons |= conker::scripted_buttons();
     }
+#endif
     port.stick_x = stick_axis(x);
     port.stick_y = stick_axis(y);
     port.flags = Port::kConnected;
@@ -943,6 +945,8 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         conker::net::frame(rdram, &record);
         frame = record.frame;  // a rejoining guest's game may have gone on to the host's snapshot
     }
+    // Never a replay online, whenever the session began: the record sent above was the live one, and
+    // this one is the session's.
     static const std::vector<Record> kNoReplay;
     const std::vector<Record>& replayed = conker::net::active() ? kNoReplay : replay();
     {

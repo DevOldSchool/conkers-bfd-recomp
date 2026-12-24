@@ -6,12 +6,25 @@ Swift helper, `winid.swift`, that finds the game's windows). Each game runs in
 its own folder under `$NET_TEST_DIR` (default `/tmp/conker-net-test`), windowed
 and without sound, and logs to its `logs/` folder.
 
+The scripts need a test build. The builds players get take no scripted input
+online (no pad scripts, scripted presses or lobby scripts), so make one with
+`CONKER_SCRIPTED_INPUT` in a folder of its own:
+
+```bash
+cmake -S . -B build/rt64-test -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCONKER_RENDERER=rt64 -DCONKER_SCRIPTED_INPUT=ON
+cmake --build build/rt64-test
+```
+
+It plays the same protocol, so it can join a player's build of the same version
+to test one. Never hand it out: the packaging scripts refuse it.
+
 Set first (`env.sh` reads them):
 
 * `CONKER_ROM`: your US ROM.
 * `NET_TEST_SAVE`: an EEPROM save with MULTI open (`conker_us.bin` from a game
   past the first chapters). The host plays on a copy of it.
-* `BIN` (optional): the game, by default `build/rt64/ConkersBadFurDayRecompiled`.
+* `BIN` (optional): the game, a test build, by default `build/rt64-test/ConkersBadFurDayRecompiled`.
 
 | Script | What it does |
 |---|---|

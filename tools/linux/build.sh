@@ -35,10 +35,12 @@ version="$("$here/tools/version.sh")"
 echo "==> building $version in $build ($jobs jobs)"
 docker run --rm --platform "$platform" -v "$here:/src" -w /src -e CONKER_BUILD_VERSION="$version" "$image" bash -c "
     set -e
-    cmake -S . -B '$build' -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=rt64 -DCONKER_BUNDLED_SDL2=ON
+    cmake -S . -B '$build' -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=rt64 -DCONKER_BUNDLED_SDL2=ON -DCONKER_SCRIPTED_INPUT=OFF
     cmake --build '$build' --target ConkersBadFurDayRecompiled -j $jobs
 "
 
+# A test build takes scripted input online: never for players.
+python3 "$here/tools/check_scripted_input.py" "$here/$build/ConkersBadFurDayRecompiled"
 # The built-in mods (tools/build_mods.sh, CONKER_EMBEDDED_MODS): a release always carries them.
 if ! grep -q '^CONKER_EMBEDDED_MOD_IDS:INTERNAL=.*conker_speedrun' "$here/$build/CMakeCache.txt" 2>/dev/null; then
     echo "$build has no built-in speedrun mod: run tools/build_mods.sh, then build again" >&2
