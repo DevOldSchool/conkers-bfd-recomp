@@ -242,7 +242,7 @@ says how to turn it off. The details, and every setting, are in
 | --- | --- | --- |
 | [Display options](docs/enhancements.md#display-options) | Volume in the OPTIONS menu, and a GRAPHICS page there: window, borderless or full screen, widescreen, resolution, anti-aliasing or supersampling, sharp or original text, sharp distance, texture packs on or off, and the frame rate | `CONKER_DISPLAY_OPTIONS=0` hides the rows |
 | [Skip to the title menu](docs/enhancements.md#skip-to-the-title-menu) | L skips the boot logos, the intro and the title scene's opening | `CONKER_SKIP_INTRO=0` |
-| [Skip any cutscene](docs/enhancements.md#skip-any-cutscene) | L skips every cutscene, the first time too | `CONKER_SKIP_CUTSCENES=0` |
+| [Skip any cutscene](docs/enhancements.md#skip-any-cutscene) | L skips every cutscene but the ending, the first time too | `CONKER_SKIP_CUTSCENES=0` |
 | [SAVE and LOAD in the pause menu](docs/enhancements.md#save-and-load-in-the-pause-menu) | Save where Conker stands and load back to that spot, with a snapshot of every save | `CONKER_PAUSE_SAVE=0` |
 | [EXIT GAME](docs/enhancements.md#exit-game) | Start on the title's corners opens a menu with EXIT GAME, to close the game with a pad alone | `CONKER_QUIT_GAME=0` |
 | [Debug menu](docs/enhancements.md#debug-menu) | Frame rate, position, enhancements on and off, teleport, snapshots and debug reports | `CONKER_DEBUG_MENU=0` |
