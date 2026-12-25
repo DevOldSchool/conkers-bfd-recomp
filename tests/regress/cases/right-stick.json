@@ -1,0 +1,1535 @@
+{
+  "description": "CONSISTENT CONTROLS as they are now (Port::kRightStickAims): the right stick aims and turns the view everywhere, up is up when aiming, swimming and flying, and the CONTROLS page's INVERT rows turn each the other way. consistent-controls.json has the cases recorded before it.",
+  "covers": [
+    "src/enhancements/consistent_controls/consistent_controls.cpp (remap)",
+    "the debug menu's CONTROLS page INVERT AIM, CAMERA, SWIMMING and FLYING (frame_input::Invert)"
+  ],
+  "switches": {
+    "CONSISTENT CONTROLS": 1
+  },
+  "port_flags": [
+    "right_stick_aims"
+  ],
+  "without_fix": {
+    "switches": {
+      "CONSISTENT CONTROLS": 0
+    }
+  },
+  "matrix": [
+    {
+      "name": "launcher-right-stick-aims-up",
+      "description": "Scene 27, the rocket launcher from its B pad, aiming (R): the right stick pushed up aims up",
+      "start": {
+        "report": "scene27-20261027-224638"
+      },
+      "frames": 220,
+      "input": [
+        {
+          "at": 60,
+          "hold": 6,
+          "buttons": "B"
+        },
+        {
+          "at": 120,
+          "hold": 100,
+          "buttons": "R"
+        },
+        {
+          "at": 170,
+          "hold": 50,
+          "right": [
+            0,
+            100
+          ],
+          "buttons": "R"
+        }
+      ],
+      "expect": [
+        {
+          "at": 168,
+          "value": "player.item",
+          "eq": 22
+        },
+        {
+          "at": 168,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 168,
+          "to": 215,
+          "min": 30
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-right-stick-aims-up",
+      "description": "Scene 38, on It's War's mounted gun: the right stick pushed up aims up",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 110,
+      "input": [
+        {
+          "at": 60,
+          "hold": 50,
+          "right": [
+            0,
+            100
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 58,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 58,
+          "to": 105,
+          "min": 30
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-left-stick-does-not-aim",
+      "description": "Scene 38, on It's War's mounted gun: the left stick leaves the aim alone",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 110,
+      "input": [
+        {
+          "at": 60,
+          "hold": 50,
+          "stick": [
+            60,
+            80
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 58,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 58,
+          "to": 105,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "delta": "camera.yaw",
+          "from": 58,
+          "to": 105,
+          "min": -1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "name": "slingshot-right-stick-aims-up",
+      "description": "Scene 6, the slingshot out (B on its pad): the right stick pushed up aims up",
+      "start": {
+        "report": "scene6-20261023-133408"
+      },
+      "frames": 190,
+      "input": [
+        {
+          "at": 60,
+          "hold": 4,
+          "buttons": "B"
+        },
+        {
+          "at": 140,
+          "hold": 50,
+          "right": [
+            0,
+            100
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 138,
+          "value": "player.item",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 138,
+          "to": 185,
+          "min": 20
+        }
+      ]
+    },
+    {
+      "name": "slingshot-left-stick-does-not-aim",
+      "description": "Scene 6, the slingshot out: the left stick leaves the aim alone",
+      "start": {
+        "report": "scene6-20261023-133408"
+      },
+      "frames": 190,
+      "input": [
+        {
+          "at": 60,
+          "hold": 4,
+          "buttons": "B"
+        },
+        {
+          "at": 140,
+          "hold": 50,
+          "stick": [
+            60,
+            80
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 138,
+          "value": "player.item",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 138,
+          "to": 185,
+          "min": -1,
+          "max": 1
+        },
+        {
+          "delta": "camera.yaw",
+          "from": 138,
+          "to": 185,
+          "min": -1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "name": "look-right-stick-looks-up",
+      "description": "Scene 6, looking around with R: the right stick pushed up looks up",
+      "start": {
+        "report": "scene6-20261023-133408"
+      },
+      "frames": 130,
+      "input": [
+        {
+          "at": 20,
+          "hold": 110,
+          "buttons": "R"
+        },
+        {
+          "at": 80,
+          "hold": 50,
+          "right": [
+            0,
+            100
+          ],
+          "buttons": "R"
+        }
+      ],
+      "expect": [
+        {
+          "at": 78,
+          "value": "player.aim",
+          "eq": 2
+        },
+        {
+          "delta": "camera.pitch",
+          "from": 78,
+          "to": 125,
+          "min": 30
+        }
+      ]
+    },
+    {
+      "name": "shotgun-right-stick-turns",
+      "description": "Scene 60, shotgun out, not aimed: the right stick pushed right turns Conker right, on the spot",
+      "start": {
+        "report": "scene60-20261025-081607"
+      },
+      "frames": 250,
+      "input": [
+        {
+          "at": 60,
+          "hold": 4,
+          "buttons": "B"
+        },
+        {
+          "at": 200,
+          "hold": 40,
+          "right": [
+            90,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 198,
+          "value": "player.item",
+          "eq": 59
+        },
+        {
+          "delta": "conker.facing",
+          "from": 198,
+          "to": 215,
+          "min": -60,
+          "max": -30
+        },
+        {
+          "delta": "conker.x",
+          "from": 198,
+          "to": 215,
+          "min": -1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "name": "shotgun-invert-camera",
+      "description": "The same with INVERT CAMERA on: he turns left",
+      "start": {
+        "report": "scene60-20261025-081607"
+      },
+      "frames": 250,
+      "port_flags": [
+        "right_stick_aims",
+        "invert_camera"
+      ],
+      "input": [
+        {
+          "at": 60,
+          "hold": 4,
+          "buttons": "B"
+        },
+        {
+          "at": 200,
+          "hold": 40,
+          "right": [
+            90,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 198,
+          "value": "player.item",
+          "eq": 59
+        },
+        {
+          "delta": "conker.facing",
+          "from": 198,
+          "to": 215,
+          "min": 30,
+          "max": 60
+        }
+      ]
+    },
+    {
+      "name": "swim-stick-up-rises",
+      "description": "Scene 11, under water (B dives): the stick pushed up turns him up (the N64 dives)",
+      "start": {
+        "report": "scene11-20261023-220206"
+      },
+      "frames": 310,
+      "input": [
+        {
+          "at": 20,
+          "hold": 220,
+          "stick": [
+            80,
+            0
+          ]
+        },
+        {
+          "at": 240,
+          "hold": 66,
+          "stick": [
+            0,
+            80
+          ],
+          "buttons": "B"
+        }
+      ],
+      "expect": [
+        {
+          "at": 260,
+          "value": "u8:[[0x80088720]+0x31C]+0x21",
+          "eq": 0
+        },
+        {
+          "at": 305,
+          "value": "f32:[0x80088720]+0xB8",
+          "max": -40
+        }
+      ]
+    },
+    {
+      "name": "swim-stick-down-dives",
+      "description": "Scene 11, under water: the stick pushed down dives",
+      "start": {
+        "report": "scene11-20261023-220206"
+      },
+      "frames": 310,
+      "input": [
+        {
+          "at": 20,
+          "hold": 220,
+          "stick": [
+            80,
+            0
+          ]
+        },
+        {
+          "at": 240,
+          "hold": 66,
+          "stick": [
+            0,
+            -80
+          ],
+          "buttons": "B"
+        }
+      ],
+      "expect": [
+        {
+          "at": 260,
+          "value": "u8:[[0x80088720]+0x31C]+0x21",
+          "eq": 0
+        },
+        {
+          "at": 305,
+          "value": "f32:[0x80088720]+0xB8",
+          "min": 80
+        },
+        {
+          "delta": "conker.y",
+          "from": 246,
+          "to": 305,
+          "max": -400
+        }
+      ]
+    },
+    {
+      "name": "invert-swimming",
+      "description": "Scene 11, under water, INVERT SWIMMING on: the stick pushed up dives, as on the N64. Without consistent controls the game does the same, so there is no run without the fix",
+      "start": {
+        "report": "scene11-20261023-220206"
+      },
+      "frames": 310,
+      "port_flags": [
+        "right_stick_aims",
+        "invert_swimming"
+      ],
+      "input": [
+        {
+          "at": 20,
+          "hold": 220,
+          "stick": [
+            80,
+            0
+          ]
+        },
+        {
+          "at": 240,
+          "hold": 66,
+          "stick": [
+            0,
+            80
+          ],
+          "buttons": "B"
+        }
+      ],
+      "expect": [
+        {
+          "at": 260,
+          "value": "u8:[[0x80088720]+0x31C]+0x21",
+          "eq": 0
+        },
+        {
+          "at": 305,
+          "value": "f32:[0x80088720]+0xB8",
+          "min": 80
+        },
+        {
+          "delta": "conker.y",
+          "from": 246,
+          "to": 305,
+          "max": -400
+        }
+      ],
+      "without_fix": null
+    },
+    {
+      "name": "bat-stick-up-climbs",
+      "description": "Scene 60, flying as the bat: the stick pushed up climbs (the N64 dives)",
+      "start": {
+        "report": "scene60-20261024-143800"
+      },
+      "frames": 110,
+      "input": [
+        {
+          "at": 60,
+          "hold": 60,
+          "stick": [
+            0,
+            70
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 58,
+          "value": "s32:[0x80088720]+0x0",
+          "eq": 21
+        },
+        {
+          "delta": "conker.y",
+          "from": 58,
+          "to": 105,
+          "min": 300
+        }
+      ]
+    },
+    {
+      "name": "invert-flying",
+      "description": "Scene 60, flying as the bat, INVERT FLYING on: the stick pushed up dives, as on the N64. Without consistent controls the game does the same, so there is no run without the fix",
+      "start": {
+        "report": "scene60-20261024-143800"
+      },
+      "frames": 110,
+      "port_flags": [
+        "right_stick_aims",
+        "invert_flying"
+      ],
+      "input": [
+        {
+          "at": 60,
+          "hold": 60,
+          "stick": [
+            0,
+            70
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 58,
+          "value": "s32:[0x80088720]+0x0",
+          "eq": 21
+        },
+        {
+          "delta": "conker.y",
+          "from": 58,
+          "to": 105,
+          "max": -60
+        }
+      ],
+      "without_fix": null
+    },
+    {
+      "name": "camera-stick-left-turns-left",
+      "description": "Scene 2, on foot: the right stick pushed left (C-right in the record, the camera's swap) turns the view left. Without consistent controls the game does the same, so there is no run without the fix",
+      "start": {
+        "report": "scene2-20261024-121732"
+      },
+      "frames": 110,
+      "input": [
+        {
+          "at": 60,
+          "hold": 50,
+          "buttons": "CRIGHT"
+        }
+      ],
+      "expect": [
+        {
+          "delta": "camera.yaw",
+          "from": 58,
+          "to": 80,
+          "min": 30
+        }
+      ],
+      "without_fix": null
+    },
+    {
+      "name": "invert-camera",
+      "description": "The same with INVERT CAMERA on: it turns the view right",
+      "start": {
+        "report": "scene2-20261024-121732"
+      },
+      "frames": 110,
+      "input": [
+        {
+          "at": 60,
+          "hold": 50,
+          "buttons": "CRIGHT"
+        }
+      ],
+      "port_flags": [
+        "right_stick_aims",
+        "invert_camera"
+      ],
+      "expect": [
+        {
+          "delta": "camera.yaw",
+          "from": 58,
+          "to": 80,
+          "max": -30
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-zoomed-aims-slower",
+      "description": "Scene 38, on the gun zoomed all the way in: the right stick turns the sight about half as fast as on the N64",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "env": {
+          "CONKER_TEST_OFF": "sight_zoom_aim"
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 119,
+          "to": 129,
+          "min": -10.5,
+          "max": -9
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-zoomed-aims-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 119,
+          "to": 129,
+          "min": -21,
+          "max": -19.5
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
+    },
+    {
+      "name": "mounted-gun-zoomed-tilts-slower",
+      "description": "The same up and down, where the N64 does not slow at all",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "env": {
+          "CONKER_TEST_OFF": "sight_zoom_aim"
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            0,
+            127
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x178",
+          "from": 119,
+          "to": 129,
+          "min": -10.5,
+          "max": -9
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-zoomed-tilts-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 140,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 80,
+          "hold": 37,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 10,
+          "right": [
+            0,
+            127
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x178",
+          "from": 119,
+          "to": 129,
+          "min": -27.5,
+          "max": -26.5
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
+    },
+    {
+      "name": "tank-sight-zoomed-aims-slower",
+      "description": "Scene 14, aiming the story tank's gun (R) zoomed all the way in",
+      "start": {
+        "report": "scene14-20261027-215438"
+      },
+      "frames": 320,
+      "without_fix": {
+        "env": {
+          "CONKER_TEST_OFF": "sight_zoom_aim"
+        }
+      },
+      "input": [
+        {
+          "at": 200,
+          "hold": 200,
+          "buttons": "R"
+        },
+        {
+          "at": 240,
+          "hold": 57,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 300,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 299,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 299,
+          "to": 309,
+          "min": -7,
+          "max": -6
+        }
+      ]
+    },
+    {
+      "name": "tank-sight-zoomed-aims-as-the-n64",
+      "description": "The same with SLOW ZOOM AIM off: the N64's speed",
+      "start": {
+        "report": "scene14-20261027-215438"
+      },
+      "frames": 320,
+      "without_fix": {
+        "switches": {
+          "SLOW ZOOM AIM": 1
+        }
+      },
+      "input": [
+        {
+          "at": 200,
+          "hold": 200,
+          "buttons": "R"
+        },
+        {
+          "at": 240,
+          "hold": 57,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 300,
+          "hold": 10,
+          "right": [
+            127,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 299,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x31C]+0x174",
+          "from": 299,
+          "to": 309,
+          "min": -9.8,
+          "max": -8.8
+        }
+      ],
+      "switches": {
+        "CONSISTENT CONTROLS": 1,
+        "SLOW ZOOM AIM": 0
+      }
+    },
+    {
+      "name": "mounted-gun-wheel-away-zooms-in",
+      "description": "Scene 38, on the gun: the mouse wheel turned away from you five steps zooms all the way in",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 150,
+      "input": [
+        {
+          "at": 80,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 81,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 90,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 91,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 100,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 101,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 110,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 111,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 121,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 79,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -0.1,
+          "max": 0.1
+        },
+        {
+          "at": 140,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-wheel-towards-zooms-out",
+      "description": "The same after zooming in with the left stick: towards you zooms back out",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 170,
+      "without_fix": {
+        "switches": {
+          "CONSISTENT CONTROLS": 0
+        }
+      },
+      "input": [
+        {
+          "at": 50,
+          "hold": 30,
+          "stick": [
+            0,
+            80
+          ]
+        },
+        {
+          "at": 90,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "at": 91,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 100,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "at": 101,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 110,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "at": 111,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 120,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "at": 121,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 130,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "at": 131,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 85,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        },
+        {
+          "at": 150,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -0.1,
+          "max": 0.1
+        }
+      ]
+    },
+    {
+      "name": "tank-sight-wheel-zooms",
+      "description": "Scene 14, aiming the story tank's gun (R): the wheel turned away from you zooms in",
+      "start": {
+        "report": "scene14-20261027-215438"
+      },
+      "frames": 320,
+      "input": [
+        {
+          "at": 200,
+          "hold": 200,
+          "buttons": "R"
+        },
+        {
+          "at": 240,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 241,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 250,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 251,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 260,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 261,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 270,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 271,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 280,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 281,
+          "hold": 9,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 239,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "f32:[[0x80088720]+0x318]+0x19C",
+          "from": 239,
+          "to": 300,
+          "min": -14.5,
+          "max": -13
+        }
+      ]
+    },
+    {
+      "name": "launcher-wheel-does-not-walk",
+      "description": "Through the launcher's sight, which has no zoom, the mouse wheel does not walk him (C-up and C-down do). Without consistent controls the wheel does nothing either, so there is no run without the fix",
+      "start": {
+        "report": "scene27-20261027-224638"
+      },
+      "frames": 200,
+      "input": [
+        {
+          "at": 60,
+          "hold": 6,
+          "buttons": "B"
+        },
+        {
+          "at": 120,
+          "hold": 100,
+          "buttons": "R"
+        },
+        {
+          "at": 170,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 171,
+          "hold": 20,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 169,
+          "value": "player.sight",
+          "eq": 2
+        },
+        {
+          "delta": "conker.x",
+          "from": 169,
+          "to": 190,
+          "min": -0.5,
+          "max": 0.5
+        },
+        {
+          "delta": "conker.z",
+          "from": 169,
+          "to": 190,
+          "min": -0.5,
+          "max": 0.5
+        }
+      ],
+      "without_fix": null
+    },
+    {
+      "name": "mounted-gun-wheel-60fps-even",
+      "description": "Scene 38 at 60 fps, where the sight reads its zoom on every other frame: the wheel zooms in whichever frame it is turned on",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 240,
+      "env": {
+        "CONKER_60FPS": "1"
+      },
+      "input": [
+        {
+          "at": 120,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 121,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 140,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 141,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 160,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 161,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 180,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 181,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 200,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 201,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 119,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -0.1,
+          "max": 0.1
+        },
+        {
+          "at": 230,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        }
+      ]
+    },
+    {
+      "name": "mounted-gun-wheel-60fps-odd",
+      "description": "Scene 38 at 60 fps, where the sight reads its zoom on every other frame: the wheel zooms in whichever frame it is turned on",
+      "start": {
+        "report": "scene38-20261027-213708"
+      },
+      "frames": 241,
+      "env": {
+        "CONKER_60FPS": "1"
+      },
+      "input": [
+        {
+          "at": 121,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 122,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 141,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 142,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 161,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 162,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 181,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 182,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        },
+        {
+          "at": 201,
+          "hold": 1,
+          "mouse": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "at": 202,
+          "hold": 19,
+          "mouse": [
+            0,
+            0
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "at": 120,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -0.1,
+          "max": 0.1
+        },
+        {
+          "at": 231,
+          "value": "f32:[[0x80088720]+0x318]+0x19C",
+          "min": -27.9,
+          "max": -27.7
+        }
+      ]
+    }
+  ]
+}

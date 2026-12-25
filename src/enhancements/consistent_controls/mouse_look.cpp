@@ -35,6 +35,7 @@
 #include <cstring>
 
 #include "recomp.h"
+#include "enhancements/frame_rate/frame_rate.hpp"
 #include "enhancements/free_camera/free_camera.hpp"
 #include "enhancements/object_inspector/object_inspector.hpp"
 #include "platform/input.hpp"
@@ -73,7 +74,7 @@ constexpr uint32_t kPlayerPads = 0x80084060;   // D_80084060: u8 per player, the
 constexpr int kPorts = conker::input::kPorts;
 
 float degrees_per_pixel() { return conker::feel::number("controls.mouse_degrees"); }  // the camera (built-in 0.15)
-// aiming: 20 pixels in a frame is the stick pushed fully (built-in 0.05)
+// At the default sensitivity, 20 pixels in 1/30 second means full stick travel.
 float stick_per_pixel() { return conker::feel::number("controls.mouse_aim"); }
 
 // By port.
@@ -84,9 +85,11 @@ float g_turn[kPorts] = {};  // degrees right the camera turns this frame, lock o
 bool g_playing = false;
 bool g_aiming[kPorts] = {};  // take_aim was asked this pad hook (this machine's own, see aiming())
 int g_zoom[kPorts] = {};  // steps waiting, + in
-// A sight's zoom (take_sight_zoom): frames C-up (+) or C-down (-) is still held for the last wheel step.
+// Signed number of 60 Hz half-steps remaining on the last wheel input. Positive zooms in.
 int g_sight_hold[kPorts] = {};
-int sight_zoom_frames() { return static_cast<int>(conker::feel::number("controls.sight_zoom_frames")); }  // built-in 6
+int sight_zoom_half_steps() {  // built-in 6 steps
+    return 2 * static_cast<int>(conker::feel::number("controls.sight_zoom_frames"));
+}
 // A tank's turret (take_turret_turn): degrees right the mouse has asked of it and the C buttons have
 // not yet turned it, and whether it was asked last frame (otherwise it is dropped).
 float g_turret[kPorts] = {};
@@ -128,7 +131,7 @@ const bool g_snapshot_fields = [] {
         for (int i = 0; i < kPorts; i++) {
             int v;
             std::memcpy(&v, bytes + i * sizeof(int), sizeof(v));
-            if (v < -sight_zoom_frames() || v > sight_zoom_frames()) return false;
+            if (v < -sight_zoom_half_steps() || v > sight_zoom_half_steps()) return false;
         }
         return true;
     });
@@ -206,32 +209,41 @@ void frame(uint8_t* rdram) {
     }
 }
 
-int take_sight_zoom(int port) {
+int take_sight_zoom(uint8_t* rdram, int port) {
     if (port < 0 || port >= kPorts) {
         return 0;
     }
+    // Claim the wheel event immediately, before the third-person camera can use it.
+    // At 60 fps the sight reads its zoom buttons on every other frame, and which one is only known
+    // after the pads are read, so they are held on both.
     int& hold = g_sight_hold[port];
     if (hold == 0 && g_zoom[port] != 0) {
-        hold = g_zoom[port] > 0 ? sight_zoom_frames() : -sight_zoom_frames();
+        hold = g_zoom[port] > 0 ? sight_zoom_half_steps() : -sight_zoom_half_steps();
         g_zoom[port] += g_zoom[port] > 0 ? -1 : 1;
     }
     if (hold == 0) {
         return 0;
     }
     const int direction = hold > 0 ? 1 : -1;
-    hold -= direction;
+    const int spent = conker::frame_rate::half_frame(rdram) ? 1 : 2;
+    hold = std::abs(hold) <= spent ? 0 : hold - direction * spent;
     return direction;
 }
 
-bool take_aim(int port, float* x, float* y) {
+bool take_aim(uint8_t* rdram, int port, float* x, float* y) {
     *x = 0.0f;
     *y = 0.0f;
     if (port < 0 || port >= kPorts || !g_captured[port]) {
         return false;
     }
     g_aiming[port] = true;
-    *x = g_dx[port] * stick_per_pixel();
-    *y = -g_dy[port] * stick_per_pixel();
+    // The game treats a stick as a rate, with a dead zone and a nonlinear response. Convert
+    // pixels per frame to pixels per 30 Hz step before applying that response. Direct camera
+    // turns and the tank turret use the actual pixel distance and need no conversion.
+    const bool half = conker::frame_rate::half_frame(rdram) && !conker::test_off("60fps_mouse");
+    const float scale = stick_per_pixel() * (half ? 2.0f : 1.0f);
+    *x = g_dx[port] * scale;
+    *y = -g_dy[port] * scale;
     g_dx[port] = 0.0f;
     g_dy[port] = 0.0f;
     return true;

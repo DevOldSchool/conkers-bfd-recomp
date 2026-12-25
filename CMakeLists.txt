@@ -178,6 +178,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/fixes/projected_shadow.cpp
     src/fixes/pub_candle.cpp
     src/fixes/mature_zoom.cpp
+    src/fixes/opening_zoom.cpp
     src/fixes/rumble_banner.cpp
     src/fixes/scheduler_yield.cpp
     src/fixes/weapon_rack.cpp
@@ -228,10 +229,12 @@ target_include_directories(ConkersBadFurDayRecompiled PRIVATE
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty/miniz"
 )
 target_link_libraries(ConkersBadFurDayRecompiled PRIVATE ConkerRecompiled librecomp ultramodern miniz)
-# Scripted input that a session sends as the player's own: CONKER_NET_TEST_INPUT (docs/diagnostics.md).
-# For tests only (tools/playthrough.py online), never a player's build. It changes nothing online play
-# compares, so such a build plays with an ordinary one.
-option(CONKER_SCRIPTED_INPUT "Test builds: take scripted input online" OFF)
+# Scripted input that counts as a player's own, so online too: CONKER_VIRTUAL_PAD, CONKER_PRESS_START,
+# CONKER_PRESS_A, CONKER_LOBBY_SCRIPT and CONKER_NET_TEST_INPUT (docs/diagnostics.md). For tests only
+# (tools/net-test, tests/online_input.py, tools/playthrough.py online): the packaging scripts refuse a
+# build with it (tools/check_scripted_input.py). It changes nothing online play compares, so such a
+# build plays with an ordinary one.
+option(CONKER_SCRIPTED_INPUT "Test builds: take scripted input (virtual pads, scripted presses and lobby)" OFF)
 if(CONKER_SCRIPTED_INPUT)
     target_compile_definitions(ConkersBadFurDayRecompiled PRIVATE CONKER_SCRIPTED_INPUT=1)
 endif()

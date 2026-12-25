@@ -12,11 +12,11 @@ void frame(uint8_t* rdram);
 
 // This frame's motion as a stick deflection (+x right, +y up), for aiming, which then takes it
 // from the camera. False when the mouse is not captured.
-bool take_aim(int port, float* x, float* y);
+bool take_aim(uint8_t* rdram, int port, float* x, float* y);
 
 // Through a sight, which zooms with C-up and C-down: +1 to zoom in, -1 out, 0 neither, this frame.
-// Each wheel step (or R/T) holds one for a few frames.
-int take_sight_zoom(int port);
+// Each wheel step (or R/T) holds one for a few 30 Hz steps, as func_15126378 consumes them.
+int take_sight_zoom(uint8_t* rdram, int port);
 
 // Whether the port's mouse aimed (take_aim) in the last pad hook: the CONTROLS page's MOUSE AIM speed
 // then scales its motion as it goes into the next frame's record (src/runtime/frame_input.cpp).

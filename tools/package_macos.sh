@@ -50,6 +50,8 @@ if [ -z "${CI:-}" ]; then
     fi
     rm -f "$probe"
 fi
+# A test build takes scripted input online: never for players.
+python3 "$here/tools/check_scripted_input.py" "$binary"
 # The built-in mods (tools/build_mods.sh, CONKER_EMBEDDED_MODS): a release always carries them.
 if ! grep -q '^CONKER_EMBEDDED_MOD_IDS:INTERNAL=.*conker_speedrun' "$build/CMakeCache.txt" 2>/dev/null; then
     echo "$build has no built-in speedrun mod: run tools/build_mods.sh, then build again" >&2

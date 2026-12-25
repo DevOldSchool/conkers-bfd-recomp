@@ -2,7 +2,7 @@
 //
 // The wire: UDP datagrams, each sealed on the link between a guest and the host (net_seal.hpp: the
 // guest asks for the host's key first, and its HELLO comes in a FIRST). Inside, little-endian, the
-// handshake's packets have the magic "CKNB", a type, the session id (0 in a HELLO) and the guest's
+// handshake's packets have the magic "CKNC", a type, the session id (0 in a HELLO) and the guest's
 // secret: 64 random bits the guest picks and sends in its HELLO, then in every handshake packet either
 // way between it and the host. A datagram whose secret is not its sender's is ignored, and a dropped
 // player's port can be taken back only with its secret. INPUT and MERGED, a packet every frame, have
@@ -94,7 +94,7 @@ using Clock = std::chrono::steady_clock;
 
 inline gpr kseg0(uint32_t address) { return static_cast<gpr>(static_cast<int32_t>(address)); }
 
-constexpr uint32_t kMagic = 0x424E4B43;     // "CKNB": inside sealed datagrams (net_seal.hpp)
+constexpr uint32_t kMagic = 0x434E4B43;     // "CKNC": inside sealed datagrams (net_seal.hpp)
 constexpr uint32_t kCookiePurpose = 0x4E;   // address_cookie's purpose for a session's HELLO
 constexpr int kPorts = conker::input::kPorts;
 constexpr uint32_t kRing = 1024;          // frames of inputs, merged records and hashes kept
@@ -436,7 +436,7 @@ void write_port(Writer& w, uint8_t mask, const Port& p, const Mouse& m) {
     if (mask & kFieldRightX) w.u8(static_cast<uint8_t>(p.right_x));
     if (mask & kFieldRightY) w.u8(static_cast<uint8_t>(p.right_y));
     if (mask & kFieldMisc) {
-        w.u8(p.flags);
+        w.u16(p.flags);
         w.u8(m.captured ? 1 : 0);
         w.u8(static_cast<uint8_t>(m.zoom));
     }
@@ -453,7 +453,7 @@ uint8_t read_port(Reader& r, Port* p, Mouse* m) {
     if (mask & kFieldRightX) p->right_x = static_cast<int8_t>(r.u8());
     if (mask & kFieldRightY) p->right_y = static_cast<int8_t>(r.u8());
     if (mask & kFieldMisc) {
-        p->flags = r.u8();
+        p->flags = r.u16();
         m->captured = r.u8() != 0;
         m->zoom = static_cast<int8_t>(r.u8());
     }
@@ -738,11 +738,12 @@ Port neutral_port() {
 }
 
 // What a held port reads: connected, with a rumble pak (always, so that the game, which looks at
-// the paks at boot, sees the same as later), the right stick, INVERT AIM, CONSISTENT CONTROLS and the
-// camera swap as the sender has them.
+// the paks at boot, sees the same as later), the right stick, CONSISTENT CONTROLS, the camera
+// swap and the INVERT settings as the sender has them.
 Port normalized(Port port) {
     port.flags = Port::kConnected | Port::kRumble |
-                 (port.flags & (Port::kRightStick | Port::kInvertAim | Port::kConsistentControls | Port::kCameraSwap));
+                 (port.flags & (Port::kRightStick | Port::kConsistentControls | Port::kCameraSwap | Port::kRightStickAims |
+                                Port::kInvertAim | Port::kInvertSwimming | Port::kInvertFlying | Port::kInvertCamera));
     return port;
 }
 

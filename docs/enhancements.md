@@ -21,10 +21,11 @@ goes back to OPTIONS.
 
 * CONTROLS: A (or left or right) opens the controls page over OPTIONS, the
   same page as the [debug menu's CONTROLS](#debug-menu): each controller's
-  buttons and keys, INVERT AIM, STICK AIM, MOUSE AIM and INVERT MOUSE AIM. It takes
-  OPTIONS' place and the title scene goes on behind it, as behind OPTIONS;
-  B goes back. Not online, where only your game would stop reading the pad
-  and drawing OPTIONS while it is open.
+  buttons and keys, INVERT AIM, CAMERA, SWIMMING and FLYING, STICK AIM,
+  MOUSE AIM and INVERT MOUSE AIM. It takes OPTIONS' place and the title
+  scene goes on behind it, as behind OPTIONS; B goes back. Not online, where
+  only your game would stop reading the pad and drawing OPTIONS while it is
+  open.
 
 * WINDOWED, BORDERLESS or FULL SCREEN. Full screen (the default) and
   borderless both cover the screen; borderless is a window the size of the
@@ -272,7 +273,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),
   WIDESCREEN CULLING, SKIP INTRO, SKIP CUTSCENES, PAUSE SAVE AND LOAD, EXIT
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
-  DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, PAD BUTTONS,
+  DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the
+  CONTROLS page's, here only until the game is closed), PAD BUTTONS,
   60 FPS, SMOOTH MOTION, MY VIEW (online: only your own
   view and sounds, see docs/online-play.md) and UNCENSORED, in a list like LOAD REPORT's
   (nine rows at a time, scrolling). A or left and right switch the chosen one.
@@ -294,22 +296,27 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     wherever [consistent controls](#consistent-controls) aim it (R's look,
     the slingshot, the guns, scopes, mounted guns and the tank's gun).
     With CONSISTENT CONTROLS off the stick aims that way anyway.
+  * INVERT CAMERA: the right stick turns the view the other way, pushed left
+    to turn right. A tank's turret and the mouse keep theirs.
+  * INVERT SWIMMING: under water, the stick pushed up dives, as on the N64.
+  * INVERT FLYING: as the bat, the stick pushed up dives, as on the N64.
   * STICK AIM, from 25% to 200% in steps of 25, left and right, stopping at
     either end: how fast the stick aims (a sight, a gun, R's look, the
     slingshot, a mounted gun), not how fast it turns the view. 100% is the
     default. The game turns no faster than with the stick all the way over, so
     above 100% it only gets there with less tilt; below, aiming is finer and
     slower. The right stick is scaled as it goes into the record while it aims,
-    so online each player keeps their own and the games stay alike; where the
-    left stick aims (R's look, the slingshot and the mounted guns, a match's
-    too, as in the story: the left stick aims and the right stick zooms) it
-    applies offline only.
+    so online each player keeps their own and the games stay alike.
   * MOUSE AIM, from 25% to 400% (25, 50, 75, 100, 125, 150, 175, 200, 250,
     300, 400), left and right, stopping at either end: how fast the captured
     mouse aims (R, the slingshot, a scope or a mounted gun). Turning the
     camera stays at 0.15 degrees a pixel. 200% is the default.
     `CONKER_MOUSE_SENSITIVITY` (a scale, 2 for 200%) sets it for one run.
   * INVERT MOUSE AIM: the same for controller 1's mouse.
+  * SLOW ZOOM AIM, on by default: aiming slows down as a sight zooms in (see
+    [consistent controls](#consistent-controls)). One setting for every
+    controller. Off, a zoomed sight aims at the N64's speed. Online the
+    host's is used, and yours is back after the session.
   * A row for each of the game's buttons (A, B, Z, START, L, R, the D-pad,
     C-UP, C-DOWN, C-LEFT and C-RIGHT, which are the right stick pushed that
     way and turn the view, and GRENADE IN MULTI, Triangle or Y) with the pad's
@@ -328,7 +335,9 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     T), mapped the same way. RESET BUTTONS puts the controller's
     back as in the README's table.
   All are kept in `conker-recomp-data/input.cfg` (`map1=a:a;b:x,b;...`,
-  `keys=a:44;...` by SDL scancode, `invert_aim1=1`, `invert_mouse_aim=1`).
+  `keys=a:44;...` by SDL scancode, `invert_aim1=1`, `invert_camera1=1`,
+  `invert_swimming1=1`, `invert_flying1=1`, `invert_mouse_aim=1`,
+  `slow_zoom_aim=0`).
   The debug menu itself reads controller 1 and the keys as the README's
   table has them, so it can always be steered back. The button pictures in the menus and
   speech bubbles show what each button is mapped to (any Xbox or
@@ -337,8 +346,8 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   Options, Share or the touchpad, paddles, the right stick, or any key),
   drawn again when the mapping changes; a button left unmapped shows Rare's
   N64 picture. The B pads on the ground show a Square (or E) only while B is
-  still Square (or E). Online and in replays the mapped buttons and INVERT AIM
-  go with each player's input, so each machine keeps its own.
+  still Square (or E). Online and in replays the mapped buttons and the
+  INVERT rows go with each player's input, so each machine keeps its own.
 * MODS: the mods in `conker-recomp-data/mods`, on and off. A new mod starts
   off, and the page says to turn on only mods from people you trust. Mods
   load when the game starts, so after a change RESTART TO APPLY starts it
@@ -577,44 +586,59 @@ have them: the left stick moves Conker, the right stick turns the view or
 aims, and pushing up looks or aims up. The N64 game changes them from one
 place to the next, and aims like a plane, pushing up to look down.
 
-* The right stick turns the view the way it is pushed: C-left and C-right
-  are swapped (also on J/L), as the N64's C-left swings the view right.
-* Holding R to look around in first person, the stick pushed up looks up.
-* Aiming the slingshot (out with B on its pad), the stick or WASD pushed up
-  aims up, and the mouse aims it too.
-* With the shotgun (Spooky's mansion, out with B), the left stick moves him
-  as before, and the right stick steps him (C-up and C-down forwards and
-  back, C-left and C-right sideways, still facing the same way), pushed
-  right stepping right, where the camera's swap would turn it round.
-  With R held to aim, the right stick aims, and the left stick walks and
-  steps.
-* The multiplayer matches' guns (the shotgun in TEMPLE, the Uzi and the
-  others that aim with R) handle as the shotgun does, and get the same.
-* With the rocket launcher or the scoped gun in a multiplayer match, while
-  its scope is up (R), the right stick aims and the left stick walks.
-* On foot in a multiplayer match, where the N64 locks the camera behind the
-  player and the right stick only steps sideways, the right stick (or the
-  mouse) turns the player and the camera with them, so the view is where
-  they aim. The left stick moves the player as on an N64; with the mouse,
-  A and D step sideways (as C-left and C-right did), still facing the same
-  way. C-down (a grenade, the right stick pushed down on an N64 pad's C
-  buttons) is D-pad down or Triangle (Y), or K on the keyboard. Holding R,
-  scoped or in a tank keeps the controls above.
+* The right stick (or the mouse) turns the view the way it is pushed: C-left
+  and C-right are swapped (also on J/L), as the N64's C-left swings the view
+  right.
+* The right stick (or the mouse) aims wherever Conker aims, and pushed up it
+  aims up. On the N64 the stick that walks also aims, pushed up to aim down.
+  * R's look around in first person, the slingshot and whatever else a B pad
+    has him aim that way. The N64 does not let him walk then, so in the story
+    the left stick does nothing.
+  * Guns with R held (Spooky's shotgun, the Uzis, the matches' guns). The
+    left stick walks and steps.
+  * Rocket launchers (It's War's from its B pads and the matches'), the
+    sniper's scope and everything else with a sight. The left stick walks, or
+    zooms the sights that zoom.
+  * Mounted machine guns, the story's and the matches', and a tank's gun (R).
+  * Peeing: left and right turn him, up and down tilt.
+  * Sights that zoom do so with the left stick's up (in) and down (out), or
+    the mouse wheel (or R and T). The wheel zooms in turned away from you, or
+    towards you where the system has natural scrolling on, as for the camera.
+  * Zoomed in through a sight, aiming slows down more than on the N64, the
+    further in the slower, with the stick and the mouse alike: about half the
+    N64's speed on a mounted gun zoomed all the way in. Without zoom it is the
+    N64's. SLOW ZOOM AIM on the CONTROLS page (or `CONKER_SLOW_ZOOM_AIM=0`)
+    turns this off, for the N64's speed at every zoom; online the host's
+    setting is used for everyone. `controls.sight_zoom_slow` in `feel.cfg`
+    sets how much it slows (0 is the N64's; online play always uses the
+    built-in 1).
+  * The sideways jump off Heist's B pads.
+* With a gun out but not aimed, and on foot in a multiplayer match, the right
+  stick (or the mouse) turns Conker and the view with him. D-pad left and
+  right step sideways, as C-left and C-right do on the N64, and so do A and D
+  while the mouse is captured. In a match, C-down (a grenade) is D-pad down or
+  Triangle (Y), or K on the keyboard.
+* Under water, the left stick pushed up swims up, and as the bat it flies up.
+  The N64 dives with both. At the water's surface the stick moves him about,
+  as on land.
 * In a tank (TANK in MULTI, or the story's), the right stick turns the
   turret, pushed right to turn it right, and so does the captured mouse,
   moved right to turn it right: the turret only turns at its own speed, so
   a quick move turns it on over the next frames until it has caught up.
-* Wherever C-left and C-right step sideways (a gun held or aimed, on foot in
-  a multiplayer match), D-pad left and right step left and right too, as the
-  right stick turns or aims there.
 
-With the keyboard and mouse the mouse is that right stick: it turns the
-camera itself (0.15 degrees a pixel), and
-while aiming it aims, at the CONTROLS page's MOUSE AIM speed (see the controls in the README). The keyboard alone,
-with the mouse not captured, keeps the game's aiming. In a multiplayer match every player's pad gets
-these controls with their own right stick; only controller 1 has the mouse. `CONKER_CONSISTENT_CONTROLS=0`
-leaves the game's controls, and CONSISTENT CONTROLS on the debug menu's
-ENHANCEMENTS page switches it.
+INVERT AIM, INVERT CAMERA, INVERT SWIMMING and INVERT FLYING on the
+[CONTROLS page](#debug-menu) turn each of these the other way, for each
+controller. What he rides (the hoverboard, the bull) is steered with the left
+stick as on the N64.
+
+The mouse turns the camera itself (0.15 degrees a pixel) and aims at the
+CONTROLS page's MOUSE AIM speed (see the controls in the README). With the
+keyboard alone, the mouse not captured, W, A, S and D aim, and up is up too.
+In a multiplayer match every player's pad gets these controls; only controller
+1 has the mouse. Recorded input from before the right stick aimed everything
+(`CONKER_FRAME_INPUT_REPLAY`) plays with the controls it was made with.
+`CONKER_CONSISTENT_CONTROLS=0` leaves the game's controls, and CONSISTENT
+CONTROLS on the debug menu's ENHANCEMENTS page switches it.
 
 ## Your pad's buttons
 
@@ -728,22 +752,38 @@ font's glyphs with their hashes as a template for new art.
 
 ## 60 fps
 
-Off by default (FRAME RATE on the GRAPHICS page; `CONKER_60FPS=0` or `1` for one
-run). The game starts a frame on every retrace instead of every second one. Its
-logic already steps by elapsed time, so movement, jumps, the camera, animation
-and cutscenes keep their speed. Code that counted frames instead (easing,
-timers, menu repeat, a few effects) is corrected in
-`src/enhancements/frame_rate/frame_rate.cpp`. So are the random chances the
-game rolls once a frame, which would otherwise come up twice as often: Conker's
-idle fidgets, scene 28's lightning and ambient events, flickering lights (a
-MULTI map's among them), the effects spawned ahead of the camera and a few
-more roll once every 30 Hz step, as at 30 fps, and the scene 6 swarm and the
-water drops falling off a wet Conker keep their pace. They were found by
-counting each random call's rolls at both rates in the regression scenes and
-in two-player matches of the MULTI modes (`CONKER_ROLL_LOG`,
-[diagnostics.md](diagnostics.md)), so a chance in a place those do not reach
-may still come up more often. An online match plays at 30 fps whatever the
-setting ([online-play.md](online-play.md#in-a-match)).
+Off by default. Choose FRAME RATE on the GRAPHICS page or set `CONKER_60FPS=0`
+or `1` for one run. The game starts a frame on every retrace. An online match
+always plays at 30 fps ([online-play.md](online-play.md#in-a-match)).
+
+Most game logic already uses elapsed time. The hooks in `config/us.toml` and
+`src/enhancements/frame_rate/frame_rate.cpp` correct updates that count frames.
+Conker's blinks and idle tail wags, the interval between ambient sounds 108–110,
+the grace period for jumping off a ledge, C-button release, menu repeat, camera
+cuts, actor timers and expression changes keep their original 30 Hz timing.
+The opening storm adds rain and splashes at the original rate. Raindrops
+and bees still move every frame.
+Input is sampled every frame. Stick aiming, the free camera and the individual
+segments of Conker's tail take smaller steps for smooth motion at 60 fps.
+
+Conker's idle fidgets, random sounds in Windy and the Vertex lobby, scene 28's
+lightning and ambient events, flickering lights and several particle emitters
+get the same number of chances per second as at 30 fps. The exact sounds
+and actions can differ because other calls to the shared random number
+generator can change the sequence, even if the game discards the result.
+
+The same 30 Hz timing applies to held-fire and launcher speech, Race impulses,
+Haybot bursts, the barn animation choice and the First Death effect. Both
+expression channels, movement particles, repeating bursts and the boiler
+emitter also step at the original rate. Camera shake keeps its horizontal
+direction through a phase, and sprites keep their flip flags for each pair
+of draws. Multiplayer pickups grow, settle and shrink over the same amount
+of time at either rate. Their respawn timer is unchanged.
+
+We compared timers, motion and random calls at both rates in saved scenes and
+checked random calls in two-player MULTI matches (`CONKER_ROLL_LOG`,
+[diagnostics.md](diagnostics.md)).
+There may still be differences in situations those runs did not reach.
 
 ## Smooth motion
 

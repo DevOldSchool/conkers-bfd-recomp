@@ -40,6 +40,7 @@ std::vector<Switch> all() {
         haptics(),
         adaptive_triggers(),
         consistent_controls(),
+        slow_zoom_aim(),
         pad_buttons(),
         frame_rate(),
         smooth_motion(),

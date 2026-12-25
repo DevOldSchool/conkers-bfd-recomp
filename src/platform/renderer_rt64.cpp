@@ -29,7 +29,8 @@
 // so a pack can replace them. They load with the first graphics task, once the game has loaded the
 // ROM. With an Xbox or PlayStation pad or the keyboard, its button pictures come after the user's
 // packs too, so they win over a pack's N64 buttons (src/enhancements/pad_icons/pad_icons.cpp),
-// whatever the OPTIONS menu's text choice; the packs are handed over again when the pad changes. CONKER_DUMP_TEXTURES=<dir> writes each texture the game
+// whatever the OPTIONS menu's text choice. When the pad changes only its pictures are replaced
+// (change_packs), as loading an HD pack again stops the game for a moment. CONKER_DUMP_TEXTURES=<dir> writes each texture the game
 // loads to <dir> once, as RT64's <hash>.v5.png, .tmem and .tile.json files, to start a pack from.
 // With any of them loaded, the rectangles the game draws text glyphs with are widened so a replaced
 // glyph is not cut off (src/platform/font_rects.cpp).
@@ -58,6 +59,7 @@
 #include <chrono>
 #include <cstring>
 #include <cstdio>
+#include <future>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -75,6 +77,7 @@
 #include "fixes/frame_effects.hpp"
 #include "fixes/soft_glows.hpp"
 #include "gbi/rt64_gbi.h"
+#include "common/rt64_thread.h"
 #include "hle/rt64_application.h"
 #include "render/rt64_render_target.h"
 #include "hle/rt64_interpreter.h"
@@ -307,15 +310,44 @@ std::vector<std::string> g_texture_packs;  // in use, for texture_packs()
 std::string g_gpu_name;                    // after setup, for gpu_name() and graphics_api()
 std::string g_graphics_api;
 
+// Whether the C-left and C-right pictures show the right stick swapped (pad_icons::shown): as the
+// camera has it, turned back by controller 1's INVERT CAMERA.
+bool shown_swap() {
+    return conker::input::camera_swapped() != conker::frame_input::inverted(conker::frame_input::Invert::Camera, 0);
+}
+
+// The choices the packs in use follow.
+struct PackChoice {
+    bool sharp = true;  // the OPTIONS menu's text choice
+    conker::pad_icons::Style pad = conker::pad_icons::Style::Original;
+    bool swapped = true;  // the camera swap the pictures show
+    conker::pad_icons::Shown shown{};  // the controls the pictures show, which the CONTROLS page's mapping changes
+    bool user = true;  // display::texture_packs()
+
+    bool operator==(const PackChoice&) const = default;
+};
+
+PackChoice current_pack_choice() {
+    PackChoice choice;
+    choice.sharp = conker::display::sharp();
+    choice.pad = conker::pad_icons::style();
+    choice.swapped = shown_swap();
+    choice.shown = conker::pad_icons::shown(choice.pad, choice.swapped);
+    choice.user = conker::display::texture_packs();
+    return choice;
+}
+
+using PadKey = std::tuple<int, bool, conker::pad_icons::Shown>;
+
 // The built-in packs, made once from the ROM, and the user's packs.
 struct Packs {
     std::shared_ptr<conker::soft_glows::Pack> glows;
     std::shared_ptr<RT64::FileSystem> font;
     std::shared_ptr<RT64::FileSystem> menus;
     // By Style, camera swap and the controls shown (pad_icons::shown), made when first wanted.
-    std::map<std::tuple<int, bool, conker::pad_icons::Shown>, std::shared_ptr<RT64::FileSystem>> buttons;
+    std::map<PadKey, std::shared_ptr<RT64::FileSystem>> buttons;
     // The user's packs' pictures of the B pads in those, the same way (made while the packs are on).
-    std::map<std::tuple<int, bool, conker::pad_icons::Shown>, std::shared_ptr<RT64::FileSystem>> pack_pads;
+    std::map<PadKey, std::shared_ptr<RT64::FileSystem>> pack_pads;
     std::vector<std::filesystem::path> user;
     // The user's packs' large skull fitted over the death skull (sharp_menus::pack_death_skull),
     // made when first wanted.
@@ -342,88 +374,80 @@ Packs find_packs() {
     return packs;
 }
 
-// Hands RT64 the packs to use, the built-in font and menus only if `sharp` (the OPTIONS menu's
-// choice) and `pad`'s button pictures (the redrawn N64 ones also only if `sharp`; an Xbox or
-// PlayStation pad's and the keyboard's always, as they say which button to press), and returns whether the font's
-// glyphs may be replaced: the built-in font or any user pack is in.
-bool use_packs(RT64::Application& app, Packs& packs, bool sharp, conker::pad_icons::Style pad, bool swapped, bool report) {
-    const bool user = conker::display::texture_packs();
-    std::vector<RT64::ReplacementDirectory> directories;
-    std::vector<std::string> names;
-    if (packs.glows) {
-        directories.emplace_back(packs.glows, "built-in soft glows");
-        names.push_back("built-in soft glows");
-    }
-    if (sharp && packs.font) {
-        directories.emplace_back(packs.font, "built-in sharp font");
-        names.push_back("built-in sharp font");
-    }
-    if (sharp && packs.menus) {
-        directories.emplace_back(packs.menus, "built-in sharp menus");
-        names.push_back("built-in sharp menus");
-    }
-    if (pad == conker::pad_icons::Style::N64 && !sharp) pad = conker::pad_icons::Style::Original;
+// A pack in its place in the order RT64 loads them. Every pack that can come or go while the game
+// runs keeps its place, held by an empty pack (with no name) while it is out, so that it can be
+// replaced without loading the others again.
+struct PackSlot {
+    RT64::ReplacementDirectory directory;
+    std::string name;
+};
+
+PackSlot memory_slot(const std::shared_ptr<RT64::FileSystem>& pack, const std::string& name) {
+    static const std::shared_ptr<RT64::FileSystem> empty = [] {
+        auto made = std::make_shared<conker::memory_pack::Pack>();
+        made->finish();
+        return made;
+    }();
+    return pack ? PackSlot{{pack, name}, name} : PackSlot{{empty, "none"}, ""};
+}
+
+// The packs for `choice`: the built-in font and menus only if it is sharp, and its pad's button
+// pictures (the redrawn N64 ones also only if sharp; an Xbox or PlayStation pad's and the
+// keyboard's always, as they say which button to press), drawn here if they are not in `packs` yet.
+std::vector<PackSlot> pack_slots(Packs& packs, const PackChoice& choice) {
+    using conker::pad_icons::Style;
+    Style pad = choice.pad;
+    if (pad == Style::N64 && !choice.sharp) pad = Style::Original;
     // The N64 set shows the C buttons themselves, so the camera swap does not change it.
-    if (pad == conker::pad_icons::Style::N64) swapped = true;
+    const bool swapped = choice.swapped || pad == Style::N64;
     const conker::pad_icons::Shown shown = conker::pad_icons::shown(pad, swapped);
-    std::shared_ptr<RT64::FileSystem>& buttons = packs.buttons[{int(pad), swapped, shown}];
+    const PadKey key{int(pad), swapped, shown};
+    std::shared_ptr<RT64::FileSystem>& buttons = packs.buttons[key];
     if (!buttons) buttons = conker::pad_icons::make_pack(pad, shown);
     const std::string buttons_name = std::string("built-in ") + conker::pad_icons::name(pad) + " buttons";
     // An Xbox, PlayStation or keyboard set says which button to press, so it goes after the user's
     // packs and wins over their redrawn N64 buttons (an HD pack replaces most of them); the redrawn
     // N64 set goes before them, so a pack can restyle it.
-    const bool buttons_last = pad != conker::pad_icons::Style::N64;
-    if (buttons && !buttons_last) {
-        directories.emplace_back(buttons, buttons_name);
-        names.push_back(buttons_name);
-    }
-    const std::vector<std::filesystem::path> no_packs;
-    const std::vector<std::filesystem::path>& user_list = user ? packs.user : no_packs;
+    const bool buttons_last = pad != Style::N64;
+    const std::vector<std::filesystem::path> user_list = choice.user ? packs.user : std::vector<std::filesystem::path>();
+
+    std::vector<PackSlot> slots;
+    slots.push_back(memory_slot(packs.glows, "built-in soft glows"));
+    slots.push_back(memory_slot(choice.sharp ? packs.font : nullptr, "built-in sharp font"));
+    slots.push_back(memory_slot(choice.sharp ? packs.menus : nullptr, "built-in sharp menus"));
+    slots.push_back(memory_slot(buttons_last ? nullptr : buttons, buttons_name));
     for (const std::filesystem::path& pack : user_list) {
-        directories.emplace_back(pack);
-        names.push_back("texture pack " + pack.filename().string());
+        slots.push_back({pack, "texture pack " + pack.filename().string()});
     }
-    if (!user_list.empty()) {
-        if (!packs.pack_art_made) {
-            const conker::memory_pack::UserTextures textures(user_list);
-            packs.pack_death_skull = conker::sharp_menus::pack_death_skull(textures);
-            if (packs.glows) packs.pack_glows = conker::soft_glows::pack_glows(textures);
-            packs.pack_art_made = true;
-        }
-        if (packs.pack_glows) {
-            directories.emplace_back(packs.pack_glows, "texture packs' soft glows");
-            names.push_back("texture packs' soft glows");
-        }
-        if (packs.pack_death_skull) {
-            directories.emplace_back(packs.pack_death_skull, "texture packs' death skull");
-            names.push_back("texture packs' death skull");
-        }
+    if (!user_list.empty() && !packs.pack_art_made) {
+        const conker::memory_pack::UserTextures textures(user_list);
+        packs.pack_death_skull = conker::sharp_menus::pack_death_skull(textures);
+        if (packs.glows) packs.pack_glows = conker::soft_glows::pack_glows(textures);
+        packs.pack_art_made = true;
     }
-    if (buttons && buttons_last) {
-        directories.emplace_back(buttons, buttons_name);
-        names.push_back(buttons_name);
-        // A pack's own pictures of those B pads, loaded after them (pad_icons::pack_pads).
-        std::shared_ptr<RT64::FileSystem> pads;
-        if (!user_list.empty()) {
-            std::shared_ptr<RT64::FileSystem>& made = packs.pack_pads[{int(pad), swapped, shown}];
-            if (!made) made = conker::pad_icons::pack_pads(buttons, user_list);
-            pads = made;
-        }
-        if (pads) {
-            const std::string pads_name = std::string("texture packs' ") + conker::pad_icons::name(pad) + " B pads";
-            directories.emplace_back(pads, pads_name);
-            names.push_back(pads_name);
-        }
+    slots.push_back(memory_slot(user_list.empty() ? nullptr : packs.pack_glows, "texture packs' soft glows"));
+    slots.push_back(memory_slot(user_list.empty() ? nullptr : packs.pack_death_skull, "texture packs' death skull"));
+    slots.push_back(memory_slot(buttons_last ? buttons : nullptr, buttons_name));
+    // A pack's own pictures of those B pads, loaded after them (pad_icons::pack_pads).
+    std::shared_ptr<RT64::FileSystem> pads;
+    if (buttons && buttons_last && !user_list.empty()) {
+        std::shared_ptr<RT64::FileSystem>& made = packs.pack_pads[key];
+        if (!made) made = conker::pad_icons::pack_pads(buttons, user_list);
+        pads = made;
     }
-    if (directories.empty()) {
-        app.textureCache->clearReplacementDirectories();
+    slots.push_back(memory_slot(pads, std::string("texture packs' ") + conker::pad_icons::name(pad) + " B pads"));
+    return slots;
+}
+
+// Notes the packs now in use, for texture_packs(), the GPU fault log and, if `report`, the log.
+void note_packs(const std::vector<PackSlot>& slots, bool loaded, bool report) {
+    std::vector<std::string> names;
+    for (const PackSlot& slot : slots) {
+        if (!slot.name.empty()) names.push_back(slot.name);
+    }
+    if (names.empty()) {
         conker::gpu_faults::note("texture packs cleared");
-        std::lock_guard lock(g_texture_packs_mutex);
-        g_texture_packs.clear();
-        return false;
-    }
-    const bool loaded = app.textureCache->loadReplacementDirectories(directories);
-    {
+    } else {
         std::string event = "texture packs replaced:";
         for (const std::string& name : names) {
             event += (event.back() == ':' ? " " : ", ") + name;
@@ -435,11 +459,37 @@ bool use_packs(RT64::Application& app, Packs& packs, bool sharp, conker::pad_ico
             std::printf("[conker] %s%s\n", name.c_str(), loaded ? "" : " (not loaded)");
         }
     }
-    {
-        std::lock_guard lock(g_texture_packs_mutex);
-        g_texture_packs = loaded ? names : std::vector<std::string>();
+    std::lock_guard lock(g_texture_packs_mutex);
+    g_texture_packs = loaded ? names : std::vector<std::string>();
+}
+
+// Whether the font's glyphs may be replaced: the built-in font or any user pack is in.
+bool font_replaced(const Packs& packs, const PackChoice& choice) {
+    return (choice.sharp && packs.font) || (choice.user && !packs.user.empty());
+}
+
+// Another choice's packs, made on a thread of their own (Rt64Renderer::change_packs).
+struct PackChange {
+    PackChoice choice;
+    Packs packs;  // with the pictures drawn for it
+    std::vector<PackSlot> slots;
+    std::vector<RT64::ReplacementSwap> swaps;  // the slots that differ from those in use
+};
+
+// `slots` are those in use, and stay so until the change is made.
+PackChange prepare_pack_change(RT64::TextureCache& cache, Packs packs, const std::vector<PackSlot>& slots, const PackChoice& choice) {
+    RT64::Thread::setCurrentThreadPriority(RT64::Thread::Priority::Low);  // the game goes first (Windows only: RT64 leaves other systems' alone)
+    PackChange change;
+    change.choice = choice;
+    change.packs = std::move(packs);
+    change.slots = pack_slots(change.packs, choice);
+    for (size_t i = 0; i < change.slots.size(); i++) {
+        const RT64::ReplacementDirectory& directory = change.slots[i].directory;
+        if (i >= slots.size() || directory.fileSystem != slots[i].directory.fileSystem) {
+            change.swaps.push_back({static_cast<uint32_t>(i), cache.prepareReplacementDirectory(directory)});
+        }
     }
-    return loaded && ((sharp && packs.font) || !user_list.empty());
+    return change;
 }
 
 void start_texture_dump(RT64::Application& app) {
@@ -680,33 +730,7 @@ public:
         const uint32_t copies = conker::display::frame_copy_count();
         tasks_without_copy_ = copies != seen_copies_ ? 0 : tasks_without_copy_ + 1;
         seen_copies_ = copies;
-        if (!packs_loaded_) {
-            packs_loaded_ = true;
-            packs_ = find_packs();
-            used_sharp_ = conker::display::sharp();
-            used_pad_ = conker::pad_icons::style();
-            used_swap_ = conker::input::camera_swapped();
-            used_shown_ = conker::pad_icons::shown(used_pad_, used_swap_);
-            used_user_ = conker::display::texture_packs();
-            widen_font_rects_ = use_packs(*app_, packs_, used_sharp_, used_pad_, used_swap_, true);
-        } else {
-            const bool sharp = conker::display::sharp();
-            const conker::pad_icons::Style pad = conker::pad_icons::style();
-            const bool swap = conker::input::camera_swapped();
-            // The controls the pictures show change with the CONTROLS page's mapping.
-            const conker::pad_icons::Shown shown = conker::pad_icons::shown(pad, swap);
-            const bool user = conker::display::texture_packs();
-            if (sharp != used_sharp_ || pad != used_pad_ || swap != used_swap_ || shown != used_shown_ ||
-                user != used_user_) {
-                const bool new_pad = pad != used_pad_ || shown != used_shown_ || user != used_user_;
-                used_user_ = user;
-                used_sharp_ = sharp;
-                used_pad_ = pad;
-                used_swap_ = swap;
-                used_shown_ = shown;
-                widen_font_rects_ = use_packs(*app_, packs_, used_sharp_, used_pad_, used_swap_, new_pad);
-            }
-        }
+        update_packs();
         if (widen_font_rects_) {
             widen_font_rects(memory, task_list);
         }
@@ -831,6 +855,7 @@ public:
 
     void shutdown() override {
         if (app_ != nullptr) {
+            pack_change_ = {};  // waits for it: it loads textures with the renderer's device
             app_->end();
         }
     }
@@ -1022,14 +1047,74 @@ private:
                                  (native ? ", native size" : ", filled") + "; frame buffers discarded");
     }
 
+    // Loads every pack again. With an HD pack this takes long enough to see, so it is only for the
+    // start and for what changes the user's packs.
+    void load_packs(const PackChoice& choice, bool report) {
+        pack_change_stale_ = true;
+        used_packs_ = choice;
+        pack_slots_ = pack_slots(packs_, choice);
+        const bool any = std::any_of(pack_slots_.begin(), pack_slots_.end(), [](const PackSlot& slot) { return !slot.name.empty(); });
+        bool loaded = false;
+        if (any) {
+            std::vector<RT64::ReplacementDirectory> directories;
+            for (const PackSlot& slot : pack_slots_) directories.push_back(slot.directory);
+            loaded = app_->textureCache->loadReplacementDirectories(directories);
+        } else {
+            app_->textureCache->clearReplacementDirectories();
+        }
+        note_packs(pack_slots_, loaded, report);
+        if (!loaded) pack_slots_.clear();
+        widen_font_rects_ = loaded && font_replaced(packs_, choice);
+    }
+
+    // Follows the pad, the OPTIONS menu's text choice and the controls' mapping. Drawing a pad's
+    // pictures takes up to a second, so another thread makes them and loads their textures, and the
+    // pictures in use stay until they are ready.
+    void change_packs(const PackChoice& choice) {
+        if (!pack_change_.valid()) {
+            if (choice == used_packs_) return;
+            pack_change_stale_ = false;
+            pack_change_ = std::async(std::launch::async, prepare_pack_change, std::ref(*app_->textureCache), packs_, pack_slots_, choice);
+            return;
+        }
+        if (pack_change_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        PackChange change = pack_change_.get();
+        packs_.buttons.merge(change.packs.buttons);
+        packs_.pack_pads.merge(change.packs.pack_pads);
+        if (pack_change_stale_ || !(change.choice == choice)) return;  // changed since: the next frame starts again
+        const bool new_pad = choice.pad != used_packs_.pad || choice.shown != used_packs_.shown;
+        if (!app_->textureCache->swapReplacementDirectories(change.swaps)) {
+            load_packs(choice, new_pad);
+            return;
+        }
+        used_packs_ = choice;
+        pack_slots_ = std::move(change.slots);
+        widen_font_rects_ = font_replaced(packs_, choice);
+        note_packs(pack_slots_, true, new_pad);
+    }
+
+    void update_packs() {
+        const PackChoice choice = current_pack_choice();
+        if (!packs_loaded_) {
+            packs_loaded_ = true;
+            packs_ = find_packs();
+            load_packs(choice, true);
+        } else if (choice.user != used_packs_.user) {
+            load_packs(choice, true);
+        } else {
+            change_packs(choice);
+        }
+    }
+
     std::unique_ptr<RT64::Application> app_;
     bool packs_loaded_ = false;      // the packs were found (with the first graphics task)
     Packs packs_;
-    bool used_user_ = true;  // display::texture_packs() when the packs were last handed over
-    bool used_sharp_ = true;         // the built-in packs are in use
-    conker::pad_icons::Style used_pad_ = conker::pad_icons::Style::Original;  // the button pictures in use
-    bool used_swap_ = true;                                                  // and the camera swap they show
-    conker::pad_icons::Shown used_shown_{};                                  // and the pad's controls they show
+    PackChoice used_packs_;          // the choice whose packs are in use
+    std::vector<PackSlot> pack_slots_;  // those packs, empty when RT64 has none
+    // The change being prepared, and whether every pack was loaded again since it was started, which
+    // makes it out of date. After app_, whose device it uses, so it goes first.
+    std::future<PackChange> pack_change_;
+    bool pack_change_stale_ = false;
     bool widen_font_rects_ = false;  // the built-in font or a texture pack is in use
     std::vector<conker::frame_effects::Effect> frame_effects_;  // the effects on the task's frame
     mutable float reported_scale_ = 0.0f;

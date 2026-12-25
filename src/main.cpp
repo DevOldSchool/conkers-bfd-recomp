@@ -6,8 +6,8 @@
 // RT64 build asks for it with a dialog instead (src/platform/launch.hpp).
 // Registers the game with librecomp, wires the ultramodern callbacks and starts the game thread.
 // Controller 1 is an SDL game controller or the keyboard in the RT64 build
-// (src/platform/input_sdl.cpp), plus any scripted Start or A presses (CONKER_PRESS_START,
-// CONKER_PRESS_A). Graphics depend on CONKER_RENDERER: the null renderer (default) runs headless
+// (src/platform/input_sdl.cpp), plus, in a test build (CONKER_SCRIPTED_INPUT), any scripted Start or A
+// presses (CONKER_PRESS_START, CONKER_PRESS_A). Graphics depend on CONKER_RENDERER: the null renderer (default) runs headless
 // and only logs graphics tasks, RT64 opens a window and draws the display lists through Conker's
 // F3DEX2CBFD microcode support. Audio is rendered by the recompiled audio microcode and played
 // through SDL2 in the RT64 build (src/platform/audio.cpp).
@@ -67,9 +67,13 @@ namespace conker::trace { void dump_recent_calls(int fd); }
 namespace {
 
 // --- input ---------------------------------------------------------------------------------
-constexpr uint64_t kPressLength = 10;  // VIs
-
 std::atomic<uint64_t> vi_count{0};
+
+// Scripted presses count as controller 1's own, online too, so they are compiled into test builds only
+// (CONKER_SCRIPTED_INPUT, CMakeLists.txt). tools/check_scripted_input.py finds kScriptedInputMark in one.
+#if CONKER_SCRIPTED_INPUT
+constexpr char kScriptedInputMark[] = "scripted input test build";
+constexpr uint64_t kPressLength = 10;  // VIs
 struct ScriptedPress {
     uint64_t vi;
     uint16_t button;
@@ -91,7 +95,9 @@ void parse_scripted_presses(const char* variable, uint16_t button, const char* n
 void parse_scripted_input() {
     parse_scripted_presses("CONKER_PRESS_START", conker::input::kStart, "Start");
     parse_scripted_presses("CONKER_PRESS_A", conker::input::kA, "A");
+    std::printf("[conker] %s: not for players\n", kScriptedInputMark);
 }
+#endif
 
 void poll_input() {}
 
@@ -487,6 +493,7 @@ extern "C" __declspec(allocate(".CRT$XLC")) const PIMAGE_TLS_CALLBACK conker_ter
 
 uint64_t conker::current_vi() { return vi_count.load(); }
 
+#if CONKER_SCRIPTED_INPUT
 uint16_t conker::scripted_buttons() {
     const uint64_t now = vi_count.load();
     uint16_t buttons = 0;
@@ -502,6 +509,7 @@ uint16_t conker::scripted_buttons() {
     }
     return buttons;
 }
+#endif
 
 // Set as main returns from a normal quit (the window closed, Cmd-Q).
 std::atomic<bool> g_quitting_normally{false};
@@ -572,7 +580,9 @@ int run(int argc, char** argv) {
         }
     });
     install_crash_handler();
+#if CONKER_SCRIPTED_INPUT
     parse_scripted_input();
+#endif
     if (!conker::net::parse_args(&argc, argv)) {
         return 2;
     }

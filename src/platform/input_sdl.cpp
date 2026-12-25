@@ -36,7 +36,8 @@
 // both are Z. SDL sends the effect where its own driver reads the pad (HIDAPI); on macOS, where
 // Apple's framework reads it, src/platform/adaptive_triggers_apple.mm sets them instead.
 //
-// CONKER_VIRTUAL_PAD=<file>[,<file>...] attaches an SDL virtual game controller per file, driven by
+// CONKER_VIRTUAL_PAD=<file>[,<file>...] (test builds only, -DCONKER_SCRIPTED_INPUT=ON: the game cannot
+// tell its pads from real ones, online either) attaches an SDL virtual game controller per file, driven by
 // its script, so the whole pad path (hot-plug, ports, mapping, deadzone) can be exercised without
 // hardware. Each line is "<vi> <length in VIs> <control>...", where a control is an SDL button
 // name (a, b, x, start, leftshoulder, dpup, ...) or "<axis>=<value>" (leftx, lefty, rightx, righty:
@@ -248,8 +249,9 @@ void mouse_event(const SDL_Event& event) {
             break;
         case SDL_MOUSEWHEEL:
             if (g_mouse_captured && event.wheel.y != 0) {
-                const int y = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
-                add_zoom(y > 0 ? 1 : -1);  // away from you zooms in
+                // As the system scrolls: away from you zooms in, or towards you with natural scrolling
+                // on (SDL_MOUSEWHEEL_FLIPPED), which was reported as inverted when it was undone here.
+                add_zoom(event.wheel.y > 0 ? 1 : -1);
             }
             break;
         case SDL_KEYDOWN:
@@ -437,6 +439,19 @@ std::string pad_model(SDL_GameController* pad) {
     }
 }
 
+// The make a virtual pad poses as (CONKER_VIRTUAL_PAD_ID), which SDL does not go by: so its connecting
+// changes the button pictures as the real pad's would.
+PadKind posed_kind(SDL_GameController* pad) {
+    switch (SDL_GameControllerGetVendor(pad)) {
+        case 0x045E:
+            return PadKind::Xbox;
+        case 0x054C:
+            return PadKind::PlayStation;
+        default:
+            return PadKind::Other;
+    }
+}
+
 // CONKER_RUMBLE_TEST=1: one second of rumble on connecting, to check the pad without the game.
 void rumble_test(const Port& port) {
     const char* test = std::getenv("CONKER_RUMBLE_TEST");
@@ -446,7 +461,9 @@ void rumble_test(const Port& port) {
     }
 }
 
+#if CONKER_SCRIPTED_INPUT
 int virtual_pad_number(SDL_JoystickID id);
+#endif
 
 // A port's new pad: its name, haptics and adaptive triggers, and for controller 1 its picture kind.
 void open_pad_extras(Port& port, int device_index) {
@@ -455,9 +472,10 @@ void open_pad_extras(Port& port, int device_index) {
         port.name = SDL_GameControllerName(port.pad) ? SDL_GameControllerName(port.pad) : "controller";
         port.model = pad_model(port.pad);
     }
-    port.kind.store(pad_kind(port.pad));
+    const PadKind kind = SDL_JoystickIsVirtual(device_index) == SDL_TRUE ? posed_kind(port.pad) : pad_kind(port.pad);
+    port.kind.store(kind);
     if (&port == &g_port1) {
-        g_pad_kind.store(pad_kind(port.pad));
+        g_pad_kind.store(kind);
     }
 #ifdef __APPLE__
     if (port.pak_rumble_applied) {
@@ -465,8 +483,10 @@ void open_pad_extras(Port& port, int device_index) {
     }
 #endif
     port.pak_rumble_applied = false;
+#if CONKER_SCRIPTED_INPUT
     port.pad_virtual = SDL_JoystickIsVirtual(device_index) == SDL_TRUE;
     port.virtual_number = port.pad_virtual ? virtual_pad_number(port.id) : 0;
+#endif
     port.has_trigger_rumble = SDL_GameControllerHasRumbleTriggers(port.pad) == SDL_TRUE;
     port.trigger_rumble_applied = false;
     port.motor_effects.clear();
@@ -589,7 +609,8 @@ void close_pad(Port& port) {
     port.id = -1;
 }
 
-// --- scripted virtual pad (CONKER_VIRTUAL_PAD) ---
+// --- scripted virtual pad (CONKER_VIRTUAL_PAD, test builds) ---
+#if CONKER_SCRIPTED_INPUT
 struct ScriptStep {
     uint64_t vi;
     uint64_t length;
@@ -624,17 +645,20 @@ struct VirtualPad {
 };
 
 std::vector<VirtualPad> g_virtual_pads;
+#endif
 
 // Whether a pad is really there behind a controller SDL lists. A pad holds a port only while it is:
 // a controller listed with no pad behind it (one SDL still lists after its pad went) would otherwise
 // take a port, so the next pad connected got a later one.
 bool pad_present(SDL_GameController* pad) {
+#if CONKER_SCRIPTED_INPUT
     const SDL_JoystickID id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad));
     for (const VirtualPad& virtual_pad : g_virtual_pads) {
         if (virtual_pad.joystick != nullptr && SDL_JoystickInstanceID(virtual_pad.joystick) == id) {
             return !virtual_pad.away;
         }
     }
+#endif
     return SDL_GameControllerGetAttached(pad) == SDL_TRUE;
 }
 
@@ -656,6 +680,7 @@ void check_pads() {
     open_all_pads();
 }
 
+#if CONKER_SCRIPTED_INPUT
 // The virtual pad with that joystick, numbered from 1, or 0.
 int virtual_pad_number(SDL_JoystickID id) {
     for (const VirtualPad& pad : g_virtual_pads) {
@@ -778,6 +803,7 @@ int SDLCALL virtual_pad_rumble_triggers(void* userdata, Uint16 left, Uint16 righ
     }
     return 0;
 }
+#endif
 
 // A strength or amplitude in [0, 1] as the DualSense's 1 to 8, or 0 for none.
 int level(float value) { return static_cast<int>(std::lround(std::fmin(std::fmax(value, 0.0f), 1.0f) * 8.0f)); }
@@ -848,6 +874,7 @@ struct DualSenseEffects {
 };
 static_assert(sizeof(DualSenseEffects) == 32);
 
+#if CONKER_SCRIPTED_INPUT
 int SDLCALL virtual_pad_effect(void* userdata, const void* data, int size) {
     if (size < static_cast<int>(sizeof(DualSenseEffects))) {
         return -1;
@@ -860,6 +887,7 @@ int SDLCALL virtual_pad_effect(void* userdata, const void* data, int size) {
     std::printf("\n");
     return 0;
 }
+#endif
 
 // Sends the effect to the port's pad: SDL's own DualSense driver takes the effect report, and on
 // macOS a pad read through Apple's framework is set there.
@@ -892,6 +920,7 @@ void release_triggers() {
     }
 }
 
+#if CONKER_SCRIPTED_INPUT
 bool plug_virtual_pad(VirtualPad& pad) {
     SDL_VirtualJoystickDesc desc{};
     desc.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
@@ -1039,6 +1068,7 @@ void drive_virtual_pad() {
         }
     }
 }
+#endif
 
 float axis(SDL_GameController* pad, SDL_GameControllerAxis which) {
     return static_cast<float>(SDL_GameControllerGetAxis(pad, which)) / 32767.0f;
@@ -1241,6 +1271,7 @@ void play_haptics(Port& port, const std::vector<Haptic>& haptics, Uint64 now) {
         if (on_trigger) {
             haptic.grip = port.trigger_grip;
         }
+#if CONKER_SCRIPTED_INPUT
         if (port.haptics_via == HapticsVia::Log) {
             static const char* const kGrips[] = {"left", "right", "both"};
             std::printf("[conker] %s: VI %llu: haptic %.2f sharpness %.2f for %.2f s, %s\n",
@@ -1248,6 +1279,7 @@ void play_haptics(Port& port, const std::vector<Haptic>& haptics, Uint64 now) {
                         haptic.intensity, haptic.sharpness, haptic.duration, kGrips[static_cast<int>(haptic.grip)]);
             continue;
         }
+#endif
 #ifdef __APPLE__
         // No DualSense among the GameController framework's pads (SDL_JOYSTICK_HIDAPI_PS5=1 reads
         // it through SDL's own driver): the motors, which SDL rumbles.
@@ -1551,7 +1583,9 @@ void init() {
         std::fprintf(stderr, "[conker] no controller support (%s); keyboard only\n", SDL_GetError());
         return;
     }
+#if CONKER_SCRIPTED_INPUT
     attach_virtual_pad();
+#endif
     open_all_pads();
     std::atexit(release_triggers);
 }
@@ -1577,7 +1611,9 @@ void handle_event(const SDL_Event& event) {
 }
 
 void update() {
+#if CONKER_SCRIPTED_INPUT
     drive_virtual_pad();
+#endif
     check_pads();
 
     uint16_t buttons = 0;

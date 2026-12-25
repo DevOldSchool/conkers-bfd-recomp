@@ -1,0 +1,260 @@
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -482,6 +482,9 @@ namespace RT64 {
+         poolDesc.allowOnlyBuffers = true;
+         uploadResourcePool = directWorker->device->createPool(poolDesc);
+ 
++        // Create the worker used by prepareReplacementDirectory.
++        prepareWorker = std::make_unique<RenderWorker>(directWorker->device, "RT64 Prepare Worker", RenderCommandListType::COPY);
++
+         // Create upload thread.
+         uploadThreadRunning = true;
+         uploadThread = std::make_unique<std::thread>(&TextureCache::uploadThreadLoop, this);
+@@ -998,10 +1001,14 @@ namespace RT64 {
+             // Check the top of the queue or wait if it's empty.
+             {
+                 std::unique_lock queueLock(uploadQueueMutex);
++                uploadThreadBusy = false;
++                uploadQueueFinished.notify_all();
+                 uploadQueueChanged.wait(queueLock, [this]() {
+-                    return !uploadThreadRunning || !uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty();
++                    return !uploadThreadRunning || (!uploadThreadPaused && (!uploadQueue.empty() || !resolvedPathQueue.empty() || !streamResultQueue.empty()));
+                 });
+ 
++                uploadThreadBusy = true;
++
+                 if (!uploadQueue.empty()) {
+                     queueCopy = uploadQueue;
+                 }
+@@ -1616,6 +1623,184 @@ namespace RT64 {
+         return true;
+     }
+ 
++    // Resolves the files of a pack supplied by the application and loads its textures, which must all be preloaded
++    // ones. Can be called from any thread. Returns null if the pack can't be swapped in.
++    std::unique_ptr<PreparedReplacementDirectory> TextureCache::prepareReplacementDirectory(const ReplacementDirectory &replacementDirectory) {
++        if (replacementDirectory.fileSystem == nullptr) {
++            return nullptr;
++        }
++
++        auto prepared = std::make_unique<PreparedReplacementDirectory>(replacementDirectory);
++        prepared->fileSystem = std::make_unique<FileSystemShared>(replacementDirectory.fileSystem);
++
++        std::vector<uint8_t> fileBytes;
++        std::unordered_set<std::string> preloadPaths;
++        if (!prepared->fileSystem->load(ReplacementDatabaseFilename, fileBytes)) {
++            return nullptr;
++        }
++
++        try {
++            ReplacementDatabase db;
++            db = json::parse(fileBytes.begin(), fileBytes.end(), nullptr, true);
++            if (db.config.hashVersion > TMEMHasher::CurrentHashVersion) {
++                return nullptr;
++            }
++
++            db.resolvePaths(prepared->fileSystem.get(), 0, prepared->resolvedPaths, false, nullptr, &preloadPaths);
++            prepared->hashVersion = db.config.hashVersion;
++        }
++        catch (const nlohmann::detail::exception &e) {
++            fprintf(stderr, "JSON parsing error: %s\n", e.what());
++            return nullptr;
++        }
++
++        for (const auto &it : prepared->resolvedPaths) {
++            if (it.second.resolvedOperation != ReplacementOperation::Preload) {
++                return nullptr;
++            }
++        }
++
++        std::scoped_lock<std::mutex> workerLock(prepareWorkerMutex);
++        std::unique_ptr<RenderBuffer> uploadResource;
++        for (const std::string &relativePath : preloadPaths) {
++            if (!prepared->fileSystem->load(relativePath, fileBytes)) {
++                return nullptr;
++            }
++
++            prepareWorker->commandList->begin();
++            std::unique_ptr<Texture> texture(loadTextureFromBytes(prepareWorker->device, prepareWorker->commandList.get(), fileBytes, uploadResource));
++            prepareWorker->commandList->end();
++
++            // Submitted even if the texture failed to load: on Metal an unsubmitted list keeps its command buffer.
++            prepareWorker->execute();
++            prepareWorker->wait();
++            if (texture == nullptr) {
++                return nullptr;
++            }
++
++            prepared->textures.emplace_back(relativePath, std::move(texture));
++        }
++
++        return prepared;
++    }
++
++    // Replaces some of the loaded directories with prepared ones and leaves the others, their textures and what is
++    // streaming from them alone. Like loadReplacementDirectories, only for the thread that submits textures. Returns
++    // false with nothing changed if a directory to replace isn't one that can be, or hasn't finished loading.
++    bool TextureCache::swapReplacementDirectories(std::vector<ReplacementSwap> &swaps) {
++        // The upload thread reads the replacement map without a lock, so it must be idle while the map changes.
++        {
++            std::unique_lock queueLock(uploadQueueMutex);
++            uploadThreadPaused = true;
++            uploadQueueFinished.wait(queueLock, [this]() {
++                return !uploadThreadBusy;
++            });
++        }
++
++        ReplacementMap &replacementMap = textureMap.replacementMap;
++        auto swappable = [&]() {
++            for (const ReplacementSwap &swap : swaps) {
++                const uint32_t i = swap.fileSystemIndex;
++                if ((swap.prepared == nullptr) || (i >= replacementMap.fileSystems.size()) || (replacementMap.replacementDirectories[i].fileSystem == nullptr)) {
++                    return false;
++                }
++
++                for (const auto &it : replacementMap.fileSystemResolvedPaths[i]) {
++                    if (it.second.resolvedOperation != ReplacementOperation::Preload) {
++                        return false;
++                    }
++                }
++
++                // Every texture must have reached the map, so none is left with a streaming thread or in a queue.
++                for (const std::string &relativePath : replacementMap.fileSystemStreamSets[i]) {
++                    if (replacementMap.getFromRelativePath(i, relativePath) == nullptr) {
++                        return false;
++                    }
++                }
++            }
++
++            return true;
++        };
++
++        bool swapped = false;
++        {
++            std::unique_lock lock(textureMapMutex);
++            swapped = swappable();
++            if (swapped) {
++                std::vector<StreamResult> newResults;
++                std::unordered_set<const Texture *> removedTextures;
++                for (ReplacementSwap &swap : swaps) {
++                    const uint32_t i = swap.fileSystemIndex;
++                    PreparedReplacementDirectory &prepared = *swap.prepared;
++                    for (const std::string &relativePath : replacementMap.fileSystemStreamSets[i]) {
++                        auto it = replacementMap.loadedTextureMap.find(replacementMap.hashFromRelativePath(i, relativePath));
++                        Texture *texture = it->second.texture;
++                        replacementMap.usedTexturePoolSize -= texture->memorySize;
++                        replacementMap.cachedTexturePoolSize -= texture->memorySize;
++                        replacementMap.loadedTextureMap.erase(it);
++                        removedTextures.insert(texture);
++                        textureMap.evictedTextures.emplace_back(texture);
++                    }
++
++                    for (auto &it : prepared.resolvedPaths) {
++                        it.second.fileSystemIndex = i;
++                    }
++
++                    std::unordered_set<std::string> streamSet;
++                    for (auto &it : prepared.textures) {
++                        streamSet.insert(it.first);
++                        newResults.emplace_back(it.second.release(), i, it.first, true);
++                    }
++
++                    replacementMap.replacementDirectories[i] = prepared.directory;
++                    replacementMap.fileSystems[i] = std::move(prepared.fileSystem);
++                    replacementMap.fileSystemResolvedPaths[i] = std::move(prepared.resolvedPaths);
++                    replacementMap.fileSystemHashVersions[i] = prepared.hashVersion;
++                    replacementMap.fileSystemStreamSets[i] = std::move(streamSet);
++                    replacementMap.fileSystemStreamResolvedPaths[i].clear();
++
++                    std::vector<uint32_t> &versions = replacementMap.resolvedHashVersions;
++                    if (std::find(versions.begin(), versions.end(), prepared.hashVersion) == versions.end()) {
++                        versions.emplace_back(prepared.hashVersion);
++                    }
++                }
++
++                for (size_t i = 0; i < textureMap.textureReplacements.size(); i++) {
++                    if (removedTextures.find(textureMap.textureReplacements[i]) != removedTextures.end()) {
++                        textureMap.textureReplacements[i] = nullptr;
++                        textureMap.textureReplacementShiftedByHalf[i] = false;
++                        textureMap.textureReplacementReferenceCounted[i] = false;
++                        textureMap.versions[i]++;
++                    }
++                }
++
++                textureMap.globalVersion++;
++
++                // The upload thread puts the new textures in the map as if they had just been streamed.
++                {
++                    std::unique_lock queueLock(uploadQueueMutex);
++                    streamResultQueue.insert(streamResultQueue.end(), newResults.begin(), newResults.end());
++                }
++
++                reloadReplacements(true);
++            }
++        }
++
++        std::unique_lock queueLock(uploadQueueMutex);
++        uploadThreadPaused = false;
++        uploadQueueChanged.notify_all();
++
++        // Wait for the new textures, or the next frame would show the textures without a replacement. Not for long,
++        // as other packs can keep the queues busy.
++        if (swapped) {
++            uploadQueueFinished.wait_for(queueLock, std::chrono::milliseconds(20), [this]() {
++                return !uploadThreadBusy && resolvedPathQueue.empty() && streamResultQueue.empty();
++            });
++        }
++
++        return swapped;
++    }
++
+     bool TextureCache::saveReplacementDatabase() {
+         std::unique_lock lock(textureMapMutex);
+         if (!textureMap.replacementMap.fileSystemIsDirectory) {
+diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+--- a/src/render/rt64_texture_cache.h
++++ b/src/render/rt64_texture_cache.h
+@@ -71,6 +71,22 @@ namespace RT64 {
+         }
+     };
+ 
++    // A pack whose files are resolved and whose textures are loaded, ready to be swapped in.
++    struct PreparedReplacementDirectory {
++        ReplacementDirectory directory;
++        std::unique_ptr<FileSystem> fileSystem;
++        std::unordered_map<uint64_t, ReplacementResolvedPath> resolvedPaths;
++        uint32_t hashVersion = 0;
++        std::vector<std::pair<std::string, std::unique_ptr<Texture>>> textures;
++
++        PreparedReplacementDirectory(const ReplacementDirectory &directory) : directory(directory) {}
++    };
++
++    struct ReplacementSwap {
++        uint32_t fileSystemIndex = 0;
++        std::unique_ptr<PreparedReplacementDirectory> prepared;
++    };
++
+     struct ReplacementMap {
+         struct MapEntry {
+             uint32_t fileSystemIndex = 0;
+@@ -217,6 +233,10 @@ namespace RT64 {
+         std::condition_variable uploadQueueFinished;
+         std::unique_ptr<std::thread> uploadThread;
+         std::atomic<bool> uploadThreadRunning;
++        bool uploadThreadBusy = false;   // Under uploadQueueMutex.
++        bool uploadThreadPaused = false; // Under uploadQueueMutex.
++        std::unique_ptr<RenderWorker> prepareWorker;
++        std::mutex prepareWorkerMutex;
+         std::stack<StreamDescription> streamDescStack;
+         std::mutex streamDescStackMutex;
+         std::condition_variable streamDescStackChanged;
+@@ -251,6 +271,8 @@ namespace RT64 {
+         void reloadReplacements(bool clearQueue, uint64_t exclusiveDbHash = 0);
+         bool loadReplacementDirectory(const ReplacementDirectory &replacementDirectory);
+         bool loadReplacementDirectories(const std::vector<ReplacementDirectory> &replacementDirectories);
++        std::unique_ptr<PreparedReplacementDirectory> prepareReplacementDirectory(const ReplacementDirectory &replacementDirectory);
++        bool swapReplacementDirectories(std::vector<ReplacementSwap> &swaps);
+         bool saveReplacementDatabase();
+         void setReplacementDefaultShift(ReplacementShift shift);
+         void setReplacementDefaultOperation(ReplacementOperation shift);

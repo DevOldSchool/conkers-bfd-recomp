@@ -92,18 +92,35 @@ int kept_mouse_speed() {
 
 std::atomic<int> g_mouse_speed{kept_mouse_speed()};
 
-// The CONTROLS page's INVERT AIM, per port ("invert_aim<port 1 to 4>=1"), goes into the port's
-// record as Port::kInvertAim, which consistent controls reads, so another machine running the same
-// records aims as this machine's player did. INVERT MOUSE AIM ("invert_mouse_aim=1") turns the
-// mouse's aim the other way as its motion goes into the record, as the aim speed does.
-std::string invert_aim_key(int port) { return "invert_aim" + std::to_string(port + 1); }
+// The CONTROLS page's INVERT rows, per port ("invert_aim<port 1 to 4>=1"), go into the port's record
+// as its flags, which consistent controls read, so another machine running the same records plays as
+// this machine's player did. INVERT MOUSE AIM ("invert_mouse_aim=1") turns the mouse's aim the other
+// way as its motion goes into the record, as the aim speed does.
+using conker::frame_input::kInverts;
 
-std::atomic<bool> g_invert_aim[conker::input::kPorts] = {};
+struct InvertSetting {
+    const char* key;
+    const char* name;
+    uint16_t flag;
+};
+constexpr InvertSetting kInvertSettings[kInverts] = {
+    // In frame_input::Invert's order.
+    {"invert_aim", "aim", Port::kInvertAim},
+    {"invert_camera", "camera", Port::kInvertCamera},
+    {"invert_swimming", "swimming", Port::kInvertSwimming},
+    {"invert_flying", "flying", Port::kInvertFlying},
+};
+
+std::string invert_key(int what, int port) { return kInvertSettings[what].key + std::to_string(port + 1); }
+
+std::atomic<bool> g_inverted[kInverts][conker::input::kPorts] = {};
 std::atomic<bool> g_invert_mouse_aim{false};
 
 bool load_inverts() {
     for (int port = 0; port < conker::input::kPorts; port++) {
-        g_invert_aim[port].store(conker::input_config::get(invert_aim_key(port)) == "1");
+        for (int what = 0; what < kInverts; what++) {
+            g_inverted[what][port].store(conker::input_config::get(invert_key(what, port)) == "1");
+        }
     }
     g_invert_mouse_aim.store(conker::input_config::get("invert_mouse_aim") == "1");
     return true;
@@ -259,9 +276,11 @@ Port sample_port(int index) {
     float x = 0.0f;
     float y = 0.0f;
     conker::input::read(&port.buttons, &x, &y, index);
+#if CONKER_SCRIPTED_INPUT
     if (index == 0) {
         port.buttons |= conker::scripted_buttons();
     }
+#endif
     port.stick_x = stick_axis(x);
     port.stick_y = stick_axis(y);
     port.flags = Port::kConnected;
@@ -283,8 +302,11 @@ Port sample_port(int index) {
     if (conker::input::has_rumble(index)) {
         port.flags |= Port::kRumble;
     }
-    if (g_invert_aim[index].load(std::memory_order_relaxed)) {
-        port.flags |= Port::kInvertAim;
+    port.flags |= Port::kRightStickAims;
+    for (int what = 0; what < kInverts; what++) {
+        if (g_inverted[what][index].load(std::memory_order_relaxed)) {
+            port.flags |= kInvertSettings[what].flag;
+        }
     }
     if (conker::consistent_controls::enabled()) {
         port.flags |= Port::kConsistentControls;
@@ -433,7 +455,7 @@ const std::vector<Record>& replay() {
                                        &used) == 6;
                 at += used;
                 port = {static_cast<uint16_t>(buttons), static_cast<int8_t>(x), static_cast<int8_t>(y),
-                        static_cast<int8_t>(right_x), static_cast<int8_t>(right_y), static_cast<uint8_t>(flags)};
+                        static_cast<int8_t>(right_x), static_cast<int8_t>(right_y), static_cast<uint16_t>(flags)};
             }
             // A mouse a port; logs from before M3 have controller 1's alone.
             for (int i = 0; ok && i < conker::input::kPorts; i++) {
@@ -470,6 +492,7 @@ void reload_input_settings() {
     g_mouse_speed.store(kept_mouse_speed());
     load_inverts();
     load_stick_aims();
+    consistent_controls::reload_slow_zoom_aim();
 }
 
 uint32_t count_reads() { return g_count_calls; }
@@ -613,14 +636,17 @@ void set_stick_aim(int port, int percent) {
     input_config::set(stick_aim_key(port), percent == kDefaultStickAim ? "" : std::to_string(percent));
 }
 
-bool invert_aim(int port) { return port >= 0 && port < input::kPorts && g_invert_aim[port].load(); }
+bool inverted(Invert what, int port) {
+    return port >= 0 && port < input::kPorts && g_inverted[static_cast<int>(what)][port].load();
+}
 
-void set_invert_aim(int port, bool on) {
-    if (port < 0 || port >= input::kPorts || g_invert_aim[port].exchange(on) == on) {
+void set_inverted(Invert what, int port, bool on) {
+    const int index = static_cast<int>(what);
+    if (port < 0 || port >= input::kPorts || g_inverted[index][port].exchange(on) == on) {
         return;
     }
-    std::printf("[conker] controller %d: invert aim %s\n", port + 1, on ? "on" : "off");
-    input_config::set(invert_aim_key(port), on ? "1" : "");
+    std::printf("[conker] controller %d: invert %s %s\n", port + 1, kInvertSettings[index].name, on ? "on" : "off");
+    input_config::set(invert_key(index, port), on ? "1" : "");
 }
 
 bool invert_mouse_aim() { return g_invert_mouse_aim.load(); }
@@ -1925,6 +1951,8 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         conker::net::frame(rdram, &record);
         frame = record.frame;  // a rejoining guest's game may have gone on to the host's snapshot
     }
+    // Never a replay online, whenever the session began: the record sent above was the live one, and
+    // this one is the session's.
     static const std::vector<Record> kNoReplay;
     const bool online = conker::net::active();
     const std::vector<Record>& replayed = online ? kNoReplay : replay();

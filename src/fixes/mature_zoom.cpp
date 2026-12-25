@@ -31,7 +31,7 @@
 #include <cmath>
 #include <cstdint>
 
-#include "recomp.h"
+#include "fixes/exact_rects.hpp"
 
 namespace {
 
@@ -78,15 +78,6 @@ float read_float(uint8_t* rdram, int offset, gpr base) {
 gpr as_gpr(float value) { return static_cast<gpr>(static_cast<int32_t>(std::bit_cast<uint32_t>(value))); }
 
 uint32_t word(uint8_t* rdram, gpr address) { return static_cast<uint32_t>(MEM_W(0, address)); }
-
-// G_SPNOOP with RT64_EXACT_RECTS (rt64-exact-rects.patch): RT64 draws textured rects at their exact
-// edges until it is turned off. Returns the display list past it.
-constexpr uint32_t kExactRects = 0xE03C7A11;
-gpr write_exact_rects(uint8_t* rdram, gpr list, bool on) {
-    MEM_W(0, list) = static_cast<int32_t>(kExactRects);
-    MEM_W(4, list) = on ? 1 : 0;
-    return list + 8;
-}
 
 // A glyph's TEXRECT in the node's display list, and where its texture starts and ends, in pixels.
 struct Glyph {
@@ -218,7 +209,7 @@ extern "C" void conker_mature_zoom_draw(uint8_t* rdram, recomp_context* ctx, int
     }
     if (g_list == 0) {
         // RT64 draws the node's rects at their exact edges (rt64-exact-rects.patch).
-        ctx->r4 = write_exact_rects(rdram, ctx->r4, true);
+        ctx->r4 = conker::write_exact_rects(rdram, ctx->r4, conker::ExactRects::On);
         g_list = ctx->r4;
         g_shadow = shadow != 0;
         g_lefts = 0;
@@ -249,7 +240,7 @@ extern "C" void conker_mature_zoom_drawn(uint8_t* rdram, recomp_context* ctx) {
     const gpr node = ctx->r16;
     const float line_top = static_cast<float>(MEM_H(kNodeY, node)) + (g_shadow ? 0.5f : 0.0f);
     align_glyphs(rdram, g_list, ctx->r2, read_float(rdram, kNodeScale, node), line_top);
-    ctx->r2 = write_exact_rects(rdram, ctx->r2, false);
+    ctx->r2 = conker::write_exact_rects(rdram, ctx->r2, conker::ExactRects::Off);
     g_drawing = false;
     g_list = 0;
 }

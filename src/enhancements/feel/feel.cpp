@@ -192,9 +192,6 @@ mounted_gun_item.shot = off
 mounted_gun_item.sounds = none
 mounted_gun_item.sound = 0.8 0.3 0.15 both
 controls.mounted_gun_item.stick_c = 1
-# 1: a match's mounted gun aims with the right stick and zooms with the left; 0: as the story's,
-# the left stick aiming and the right stick zooming
-controls.mounted_gun_item.twin_stick = 0
 # 0x21: the baseball bat or the samurai sword: no aim
 bat_or_sword.trigger = off
 bat_or_sword.rumble = 1 0
@@ -417,8 +414,9 @@ controls.match_turn = 6        # degrees a 1/30 s step, the right stick pushed f
 controls.turret_step = 3       # a tank turret's degrees a 1/30 s step
 controls.stick_step = 41       # how far (of 82) the left stick goes before it steps zoom or a C button
 controls.mouse_degrees = 0.15  # camera degrees per mouse pixel
-controls.mouse_aim = 0.05      # aim per mouse pixel (20 pixels in a frame is the stick pushed fully)
-controls.sight_zoom_frames = 6 # frames a wheel step holds zoom in the sight
+controls.mouse_aim = 0.05      # aim per mouse pixel (20 pixels in 1/30 second is the stick pushed fully)
+controls.sight_zoom_frames = 6 # 30 Hz steps a wheel step holds zoom in the sight
+controls.sight_zoom_slow = 1   # how much aiming slows as a sight zooms in: 0 the N64's, up to 1.5 slower still
 )";
 
 struct Values {

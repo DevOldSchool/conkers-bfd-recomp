@@ -20,6 +20,19 @@ The whole set takes about two minutes with 6 jobs (`--jobs`). Name cases to run 
 in `build/regress/<case>/` (`run.log`, `env.txt`, `input.log`), and the summary is in
 `build/regress/summary.md`.
 
+On macOS, run the Windy comparison, pickup decay and sprite state checks
+from the repository root without a ROM. The test also covers Smooth, the
+online bypass and a simulated restore of the sprite slot.
+
+```bash
+D=$(mktemp -d)
+rt=lib/N64ModernRuntime
+c++ -std=c++20 -O2 -fno-strict-aliasing -Wl,-dead_strip -Isrc -Isrc/runtime \
+    -I$rt/N64Recomp/include -I$rt/librecomp/include -I$rt/ultramodern/include \
+    -I$rt/thirdparty -I$rt/thirdparty/concurrentqueue -I$rt/thirdparty/sse2neon \
+    tests/frame_rate.cpp -o "$D/timing" && "$D/timing"
+```
+
 ## How a case runs
 
 - It starts from boot, or from a debug report: the pause save the debug menu's SAVE DEBUG REPORT
@@ -35,6 +48,15 @@ in `build/regress/<case>/` (`run.log`, `env.txt`, `input.log`), and the summary 
 - The null build has no window, so `CONKER_TEST_ASPECT=16:9` gives the game a widescreen picture to
   work for (the culling and the sky depend on it).
 
+The `frame-rate` cases run at 60 fps. They check the timing of blinks, tail wags, idle fidgets,
+expressions, the opening rain, the ambient sound timer, camera cuts, actor timers, vertex effects,
+jumping after leaving a ledge, C-button release, particle gravity, bee steering, aiming, zoom and
+tank movement. The Vertex lobby case checks which retraces actually call the random function
+before the script decides whether to play a sound. Use
+`tools/regress.py frame-rate --without-fix` to run both variants.
+For comparisons with 30 fps, double the frame numbers and input durations **after** restore
+and keep total mouse travel the same. The runner caches the restore frame separately at each rate.
+
 ## Showing a case can see its bug
 
 A case with `"without_fix"` names how to run the game without the fix, usually
@@ -49,6 +71,14 @@ for this, at the one place that makes the fix:
 | `resume_checkpoint` | the saved checkpoint (scene, entrance) put back on resume |
 | `resume_actor_link` | the actor link (+0x65) mapped to the restored slots |
 | `mouse_camera` | the mouse turning the third-person camera |
+| `60fps_steps` | holding discrete updates for the next 30 Hz step, new actor setup and C-button release |
+| `60fps_velocity` | sharing the updated velocity between two retraces for particles, raindrops and bees, and holding horizontal shake direction |
+| `60fps_windy` | the 30 Hz random test for sounds 204 and 205 in Windy |
+| `60fps_vertex` | the 30 Hz random test in the Vertex lobby script |
+| `60fps_ambient` | the 30 Hz countdown and trigger for sounds 108–110 |
+| `60fps_sight` | scaling the sight's stick response for a single retrace |
+| `60fps_damping` | adjusting per-frame damping factors, including the tank's return to neutral |
+| `60fps_mouse` | converting mouse travel to an aiming rate at 60 fps |
 | `shadow_fences` | all fence shadow fixes, restoring the game's projection across the entire panel |
 | `fence_projection` | Conker's same-side projection, leaving open panels entirely unshadowed |
 
@@ -84,7 +114,8 @@ tools/regress.py <name> --without-fix --keep
 | `resume-camera-distance` | scene 6's saved camera distance (901) comes back, not the zone's 530 |
 | `resume-checkpoint/*` | the save's checkpoint survives a resume in scenes 25, 27 and 65 |
 | `resume-actor-link/*` | scene 60's giant bat keeps to Batula's perch after a resume |
-| `consistent-controls/*` | the shotgun's twin-stick aim (right stick, mouse, left stick walking, D-pad steps), INVERT AIM, the mounted gun and the slingshot aiming up with the stick up; the story tank's turret (C buttons the right stick's way, the mouse) and sight; the Uzis' B-pad jump aimed with the right stick in Heist |
+| `consistent-controls/*` | the controls of recordings made before the right stick aimed everything (no `right_stick_aims` in `port_flags`): the shotgun's twin-stick aim (right stick, mouse, left stick walking, D-pad steps), INVERT AIM, the mounted gun and the slingshot aiming up with the stick up; the story tank's turret (C buttons the right stick's way, the mouse) and sight; the Uzis' B-pad jump aimed with the right stick in Heist |
+| `right-stick/*` | the controls as they are now: the right stick aiming the launcher, the mounted gun, the slingshot and R's look (and the left stick not), turning Conker with the shotgun out and the camera; up on the stick swimming and flying up; aiming slower through a zoomed sight, and at the N64's speed with SLOW ZOOM AIM off; the mouse wheel zooming sights; INVERT CAMERA, SWIMMING and FLYING |
 | `multi-controls/*` | a MULTI match (scene 48, reached through the menus from boot): the right stick and the mouse turn the player and camera, R's look aims up with the stick up |
 | `mouse-camera` | the mouse turns the third-person camera 0.15 degrees a pixel |
 

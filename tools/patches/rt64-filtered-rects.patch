@@ -1,0 +1,154 @@
+diff --git a/src/gbi/rt64_gbi_extended.cpp b/src/gbi/rt64_gbi_extended.cpp
+--- a/src/gbi/rt64_gbi_extended.cpp
++++ b/src/gbi/rt64_gbi_extended.cpp
+@@ -7,7 +7,7 @@
+ #include "../include/rt64_extended_gbi.h"
+ #include "rhi/rt64_render_hooks.h"
+ 
+-// A G_SPNOOP with this in its low 24 bits turns exact textured rects (RDP::exactRects) on (w1 1) or off (w1 0).
++// A G_SPNOOP with this in its low 24 bits turns exact textured rects (RDP::exactRects) on (w1 1), on with HD minification filtering (w1 2), or off (w1 0).
+ #define RT64_EXACT_RECTS 0x3C7A11
+ 
+ namespace RT64 {
+@@ -349,6 +349,7 @@
+             }
+             else if (magicNumber == RT64_EXACT_RECTS) {
+                 state->rdp->exactRects = ((*dl)->w1 != 0);
++                state->rdp->filterExactRects = ((*dl)->w1 == 2);
+             }
+             else if (magicNumber == RT64_HOOK_MAGIC_NUMBER) {
+                 uint32_t hookValue = (*dl)->p1(0, 28);
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -100,6 +100,7 @@
+         // A rect placed at its exact edges (RDP::exactRects): left, top, right and bottom in native pixels,
+         // ends past a clamped tile's edge cut off, instead of the whole pixels it covers.
+         bool rectExact;
++        bool rectFilterHD = false;
+         float rectExactEdges[4];
+         uint8_t textureOn;
+         uint8_t textureTile;
+diff --git a/src/hle/rt64_rdp.cpp b/src/hle/rt64_rdp.cpp
+--- a/src/hle/rt64_rdp.cpp
++++ b/src/hle/rt64_rdp.cpp
+@@ -1379,6 +1379,7 @@
+         drawCall.rectEdgeExtend = pendingRectEdgeExtend;
+         pendingRectEdgeExtend = 0;
+         drawCall.rectExact = pendingExact;
++        drawCall.rectFilterHD = pendingExact && filterExactRects;
+         std::copy(std::begin(pendingExactEdges), std::end(pendingExactEdges), std::begin(drawCall.rectExactEdges));
+         pendingExact = false;
+ 
+diff --git a/src/hle/rt64_rdp.h b/src/hle/rt64_rdp.h
+--- a/src/hle/rt64_rdp.h
++++ b/src/hle/rt64_rdp.h
+@@ -80,6 +80,7 @@
+         // no-op): sub-pixel left and right, top and bottom, and not past the edges of a clamped tile, so text
+         // that grows or moves by less than a pixel does not step a pixel at a time. The next rect's edges.
+         bool exactRects = false;
++        bool filterExactRects = false;
+         bool pendingExact = false;
+         float pendingExactEdges[4] = {};
+         uint64_t tileReplacementHashes[RDP_TILES] = {};
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1567,6 +1567,7 @@
+                 renderIndices.rdpTileIndex = call.callDesc.tileIndex;
+                 renderIndices.rdpTileCount = call.callDesc.tileCount;
+                 renderIndices.highlightColor = call.debuggerDesc.highlightColor;
++                renderIndices.filterRectHD = call.callDesc.rectExact && call.callDesc.rectFilterHD;
+                 renderIndicesVector.push_back(renderIndices);
+ 
+                 uint32_t cycleType = call.callDesc.otherMode.cycleType();
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -159,6 +159,7 @@
+     
+     computeLOD(otherMode, instanceRenderIndices[gConstants.renderIndex].rdpTileCount, instanceRDPParams[instanceIndex].primLOD, lodScale, ddxVertexUV, ddyVertexUV, tileIndex0, tileIndex1, lodFraction);
+ 
++    const bool filterRectHD = renderFlagRect(rp.flags) && (instanceRenderIndices[gConstants.renderIndex].filterRectHD != 0);
+     float4 texVal0 = float4(0.0f, 0.0f, 0.0f, 1.0f);
+     float4 texVal1 = float4(0.0f, 0.0f, 0.0f, 1.0f);
+     if (renderFlagUsesTexture0(rp.flags)) {
+@@ -172,7 +173,7 @@
+         
+         const GPUTile gpuTile = GPUTiles[globalTileIndex];
+         const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
+-        texVal0 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, false);
++        texVal0 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, false, filterRectHD);
+     }
+     
+     if (renderFlagUsesTexture1(rp.flags)) {
+@@ -188,7 +189,7 @@
+         const GPUTile gpuTile = GPUTiles[globalTileIndex];
+         const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
+         const uint nativeSampler = renderFlagNativeSampler1(rp.flags);
+-        texVal1 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, oneCycleHardwareBug);
++        texVal1 = sampleTexture(otherMode, rp.flags, textureUV, ddxVertexUV, ddyVertexUV, rdpTile, gpuTile, oneCycleHardwareBug, filterRectHD);
+     }
+     
+     // Color combiner.
+diff --git a/src/shaders/RasterVS.hlsl b/src/shaders/RasterVS.hlsl
+--- a/src/shaders/RasterVS.hlsl
++++ b/src/shaders/RasterVS.hlsl
+@@ -41,7 +41,7 @@
+ 
+ #if defined(DYNAMIC_RENDER_PARAMS)
+ RenderParams getRenderParams() {
+-    uint instanceIndex = instanceRenderIndices[gConstants.renderIndex].instanceIndex;
++    const uint instanceIndex = instanceRenderIndices[gConstants.renderIndex].instanceIndex;
+     return DynamicRenderParams[instanceIndex];
+ }
+ #elif defined(SPEC_CONSTANT_RENDER_PARAMS)
+diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+--- a/src/shaders/TextureSampler.hlsli
++++ b/src/shaders/TextureSampler.hlsli
+@@ -217,7 +217,7 @@
+     }
+ }
+ 
+-float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputUV, float2 ddxUV, float2 ddyUV, const RDPTile rdpTile, const GPUTile gpuTile, bool nextPixelBug) {
++float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputUV, float2 ddxUV, float2 ddyUV, const RDPTile rdpTile, const GPUTile gpuTile, bool nextPixelBug, bool filterRectHD) {
+     const bool texturePerspective = (otherMode.textPersp() == G_TP_PERSP);
+     const bool applyCorrection = (!texturePerspective && !renderFlagRect(renderFlags));
+ 
+@@ -267,6 +267,25 @@
+     const bool usesHDR = renderFlagUsesHDR(renderFlags);
+     const uint nativeSampler = rdpTile.nativeSampler;
+     const bool flagHasMipmaps = gpuTileFlagHasMipmaps(gpuTile.flags);
++
++    // The marked cards are axis-aligned, clamped tiles with a shared one-texel border.
++    // For replacements without mipmaps, spread four bilinear reads over the pixel.
++    // Shrink the radius to zero at 1:1 and keep the taps inside the shared border.
++    if (filterRectHD && gpuTileFlagHighRes(gpuTile.flags) && !gpuTileFlagFromCopy(gpuTile.flags) && !flagHasMipmaps) {
++        const float2 footprint = (abs(ddxUV) + abs(ddyUV)) * gpuTile.tcScale;
++        if (max(footprint.x, footprint.y) > 1.0f) {
++            const float2 radius = min(sqrt(max(footprint * footprint - 1.0f, 0.0f)) / 3.0f, gpuTile.tcScale * 0.5f);
++            const float2 center = (uvCoord + 0.5f) / gpuTile.textureDimensions.xy;
++            const float2 delta = radius / gpuTile.textureDimensions.xy;
++            const float2 other = float2(delta.x, -delta.y);
++            Texture2D texture = gTextures[NonUniformResourceIndex(gpuTile.textureIndex)];
++            return 0.25f * (texture.SampleLevel(gLinearClampClampSampler, center + delta, 0.0f) +
++                            texture.SampleLevel(gLinearClampClampSampler, center - delta, 0.0f) +
++                            texture.SampleLevel(gLinearClampClampSampler, center + other, 0.0f) +
++                            texture.SampleLevel(gLinearClampClampSampler, center - other, 0.0f));
++        }
++    }
++
+     uint numRDPSamples = 0;
+     uint RDPMipLevels[2];
+     RDPMipLevels[0] = 0;
+diff --git a/src/shared/rt64_render_indices.h b/src/shared/rt64_render_indices.h
+--- a/src/shared/rt64_render_indices.h
++++ b/src/shared/rt64_render_indices.h
+@@ -15,6 +15,7 @@
+         uint rdpTileIndex;
+         uint rdpTileCount;
+         uint highlightColor;
++        uint filterRectHD;
+     };
+ #ifdef HLSL_CPU
+ };

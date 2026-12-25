@@ -190,7 +190,7 @@ the MULTI join screen. Pads are hot-pluggable: one that disconnects frees its
 port and the others keep theirs, and the next pad to connect takes the lowest
 free port, so players follow the order pads are switched on. The keyboard plays controller 1 alongside its pad. The debug menu's
 CONTROLS page maps each controller's pad buttons and the keyboard's keys
-differently and inverts the aim (see
+differently and inverts the aim, the camera, swimming and flying (see
 [docs/enhancements.md](docs/enhancements.md#debug-menu)); below are the
 defaults. A pad that can rumble (DualSense, DualShock 4, Xbox, Switch
 Pro) counts as a Rumble Pak in its port. Connect controller 1's pad before
@@ -226,7 +226,9 @@ multiplayer match it turns the player with it, A and D stepping sideways), and
 while aiming (R, or the slingshot) it aims, as the right stick does. Esc, pausing
 (Enter), a menu or another window lets it go; it is captured again when play
 carries on after a pause, or with a click. The wheel, or R and T, move the camera through its
-three distances, in and out (on a pad, C-up only steps in).
+three distances, in and out (on a pad, C-up only steps in), and zoom a sight in and
+out while aiming (the sniper's, a mounted gun's, a tank's): away from you zooms in, or towards you
+where the system has natural scrolling on.
 MOUSE AIM on the CONTROLS page (OPTIONS, then CONTROLS) sets how fast the mouse
 aims (25% to 400%).
 
@@ -251,7 +253,7 @@ says how to turn it off. The details, and every setting, are in
 | [Everything seen from farther](docs/enhancements.md#everything-seen-from-farther) | Characters, props, bees, grass and flowers drawn two and a half times as far before they are left out | `CONKER_DRAW_DISTANCE=0` |
 | [Pad haptics](docs/enhancements.md#pad-haptics) | Taps and buzzes in the pad's grips (and an Xbox pad's triggers) for Conker's landings, falls and slingshot, and a feel for each weapon in hand, the mounted gun's rounds included | `CONKER_HAPTICS=0` |
 | [Adaptive triggers](docs/enhancements.md#adaptive-triggers) | A DualSense's triggers push back harder the further Z sends Conker's pee, pull heavy at the mounted gun and resist for each gun in hand | `CONKER_ADAPTIVE_TRIGGERS=0` |
-| [Consistent controls](docs/enhancements.md#consistent-controls) | The same controls across the game, as modern pads have them: the left stick moves, the right stick turns the view (left turns it left) or aims (the shotgun, the rocket launcher's scope), and up looks up | `CONKER_CONSISTENT_CONTROLS=0` |
+| [Consistent controls](docs/enhancements.md#consistent-controls) | The same controls across the game, as modern pads have them: the left stick moves, the right stick (or the mouse) turns the view or aims, everywhere, and up is up when looking, aiming, swimming and flying. The CONTROLS page inverts each, and turns off aiming more slowly through a zoomed sight (SLOW ZOOM AIM) | `CONKER_CONSISTENT_CONTROLS=0` |
 | [Your pad's buttons](docs/enhancements.md#your-pads-buttons) | The game's N64 button pictures (menus, tutorial bubbles, B pads) drawn as an Xbox or PlayStation pad's, as keys with the keyboard and mouse alone, or redrawn sharper | `CONKER_PAD_ICONS=0`; the debug menu can switch it |
 | [Sharper text](docs/enhancements.md#sharper-text) | The font enlarged with Super-xBR from your ROM | `CONKER_SHARP_FONT=0` |
 | [Sharper menus](docs/enhancements.md#sharper-menus) | The menus' signs and headings, and the speech bubbles, enlarged the same way | `CONKER_SHARP_MENUS=0` |

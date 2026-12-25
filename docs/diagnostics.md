@@ -86,13 +86,23 @@ recompiled functions that called it.
   scene's opening by itself, behind a black screen, so the GAME 1 menu is up
   around VI 65 instead of 3,670. VI numbers in input scripts written for a full
   intro (such as the ones below) are then about 3,600 too late.
-* `CONKER_PRESS_START=<vi>[,<vi>...]` holds Start on controller 1 for 10 VIs
+* **Test builds.** `CONKER_PRESS_START`, `CONKER_PRESS_A`, `CONKER_VIRTUAL_PAD`,
+  `CONKER_LOBBY_SCRIPT` and `CONKER_NET_TEST_INPUT` stand in for a player's own
+  input, which an online session sends like any other. So they exist only in a build configured with
+  `-DCONKER_SCRIPTED_INPUT=ON`, which says so at the start of its log. Any
+  other build, and so every release, does not have the code and ignores them.
+  The packaging scripts refuse a test build (`tools/check_scripted_input.py`),
+  and `tests/online_input.py` plays sessions with both kinds to check it.
+  `CONKER_FRAME_INPUT_REPLAY` works in every build, but only offline.
+  A new way to script input that reaches a session belongs behind the same
+  option, with its variable in the check's list.
+* `CONKER_PRESS_START=<vi>[,<vi>...]` (test builds) holds Start on controller 1 for 10 VIs
   from each listed VI count, on top of any real input. `CONKER_PRESS_A` does
   the same for A, which the null build needs to get into a new game:
   `CONKER_SKIP_INTRO=1 CONKER_PRESS_A=300,600,900,1200,1500` with no save
   reaches the opening cutscene, whose first speech bubbles are up about
   165 s in.
-* `CONKER_VIRTUAL_PAD=<file>[,<file>...]` (RT64 build) attaches an SDL virtual
+* `CONKER_VIRTUAL_PAD=<file>[,<file>...]` (RT64 test build) attaches an SDL virtual
   game controller per file, each driven by its script, so the whole controller
   path can be tested without hardware. They connect in the order given, so the
   first file is controller 1, the second controller 2, and so on. Each line is
@@ -119,7 +129,8 @@ recompiled functions that called it.
   high <y>`, `trigger rumble left <x> right <y>`), as on a pad without Core
   Haptics. `CONKER_VIRTUAL_PAD_ID=<vendor>:<product>` (hex, `054c:0ce6` for a
   DualSense) and `CONKER_VIRTUAL_PAD_NAME=<text>` make the pads pose as
-  another make with a name of their own, to check that the lobby sends only
+  another make with a name of their own: controller 1's connecting then changes
+  the button pictures as the real pad's would, and it checks that the lobby sends only
   the make and model (`tools/net-test/lrun.sh pn` with them in HENV and GENV:
   each view lists the other machine's pad by model and its own by name).
 * **Rumble.** The title menu's "INSERT RUMBLE PAK" banner, which an N64 shows
@@ -210,8 +221,9 @@ recompiled functions that called it.
 * `CONKER_FRAME_INPUT_LOG=<file>` writes the input record of every game frame,
   the one place the game logic reads its input from
   (src/runtime/frame_input.cpp): the frame number, the VI, then per controller
-  port `flags:buttons,stick x,stick y,right x,right y` (flags 1 connected, 2
-  has a right stick, 4 Rumble Pak; sticks as the game reads them, the right
+  port `flags:buttons,stick x,stick y,right x,right y` (flags, in hex: 1
+  connected, 2 has a right stick, 4 Rumble Pak, the rest in
+  src/runtime/frame_input.hpp; sticks as the game reads them, the right
   stick in steps of 1/127) and each port's mouse as `m<captured>:dx,dy,zoom`
   (four of them; on one machine only port 1's moves, online each machine's
   mouse plays its own port). Its lines match `CONKER_FRAME_LOG`'s one for one.
@@ -226,7 +238,8 @@ recompiled functions that called it.
   controllers at boot) and with `CONKER_FIXED_STEP=1` on both: a single-player
   recording of 5,960 frames replayed twice matched it in every
   `CONKER_FRAME_LOG` field. Without the fixed step a few slow loading frames
-  are enough to send the replay elsewhere.
+  are enough to send the replay elsewhere. Offline only: a session never plays
+  one, even if it was running when the session began.
 * The [playthrough runner](../tests/playthrough/README.md#cutscene-timing)
   uses `CONKER_TEST_CUTSCENES=trace` to log script boundaries and skip fades
   on offline fixed-step runs. In `skip` or `keep` mode, a replay must contain
@@ -342,6 +355,13 @@ recompiled functions that called it.
   of its call and whether `config/us.toml` already corrects it: those roll
   once a frame, and one that is a chance needs a 60 fps hook
   ([enhancements.md](enhancements.md#60-fps)).
+* `CONKER_SCRIPT_ROLL_LOG=1` logs each random test at `0x150AE198`. The
+  script interpreter jumps to the RNG inside the same recompiled region,
+  bypassing the function redirects used by `CONKER_ROLL_LOG`. Look for the
+  scene, script offset, divisor, 30 Hz step and whether the call ran or was
+  skipped. At 60 fps, scene 54 at offset `0xDDC` (divisor 255) and scene 6
+  at offset `0x21E` (divisor 500) should roll on step 1 and skip on step 0.
+  The actor can be busy even when the roll succeeds.
 * `CONKER_CALL_HASH_LOG=<file>` hashes the game thread's sequence of
   recompiled function entries (a line each 4096 calls and at the end of each
   frame), and `CONKER_CALL_HASH_REF=<log of another run>` compares as it
@@ -521,7 +541,7 @@ guards hold.
   in for a stranger without an address alias: a PROBE or HELLO from it gets no
   answer at all.
 * **The lobby** (src/net/lobby_ui.hpp, src/net/net_lobby.hpp): `--net-lobby`
-  opens its page at boot. `CONKER_LOBBY_SCRIPT=<file>` drives it, a line each,
+  opens its page at boot. `CONKER_LOBBY_SCRIPT=<file>` (test builds) drives it, a line each,
   `<ms> <action> [text]` from the page opening: `name`, `host [port]`, `join
   <address or code>`, `joinlan [host name]` (the LAN list's JOIN for that
   game, waiting until the list shows it), `ready`, `start`, `kick <n>` (the
