@@ -20,6 +20,7 @@ import tempfile
 import time
 
 import regress
+import whole_game
 
 DATA = regress.ROOT / "tests/playthrough"
 OUT = regress.ROOT / "build/playthrough"
@@ -81,14 +82,17 @@ def environment(folder):
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
            cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None,
-           barry_at=None, buff_at=None, haybot_at=None, wires_at=None):
+           barry_at=None, buff_at=None, haybot_at=None, wires_at=None, pauses=(), clear_depth=False, speed=16):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
-    env.update(CONKER_TEST_SPEED="16", CONKER_TEST_EXIT_AT=str(end))
+    env.update(CONKER_TEST_SPEED=str(speed), CONKER_TEST_EXIT_AT=str(end))
     if getattr(args, "watch", False):
-        env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1",
-                   CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+        env.update(CONKER_TEST_SPEED="1", CONKER_AUDIO="1", CONKER_AUDIO_STATS="1")
+    if getattr(args, "watch", False) or getattr(args, "windowed", False):
+        env.update(CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
+    if clear_depth:
+        env["CONKER_TEST_DEPTH"] = "clear"
     if haybot_at:
         env["CONKER_TEST_HAYBOT_AT"] = str(haybot_at)
     if wires_at:
@@ -113,6 +117,10 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
         env["CONKER_TEST_WALK"] = str(path)
     if cutscenes:
         env["CONKER_TEST_CUTSCENES"] = cutscenes
+    if pauses:
+        path = folder / "cuts.log"
+        path.write_text("".join(" ".join(map(str, row)) + "\n" for row in pauses))
+        env["CONKER_TEST_CUTS"] = str(path)
     if teleports:
         path = folder / "teleports.log"
         path.write_text("".join(" ".join(map(str, row)) + "\n" for row in teleports))
@@ -141,7 +149,7 @@ def finish(process, folder, end, timeout):
     # With variable-length cutscenes the caller checks the gameplay input count.
     exit_at = re.search(r"\[conker\] test exit at frame (\d+)\n", log)
     if code or not exit_at:
-        error = re.search(r"\[conker\] ((?:(?:refused|invalid) test (?:teleport|walking)|test key failed)[^\n]*)", log)
+        error = re.search(r"\[conker\] ((?:(?:refused|invalid) test (?:teleport|walking|cut)|test key failed)[^\n]*)", log)
         raise ValueError(error[1] if error else f"early exit ({code})")
     if end is None:
         end = int(exit_at[1])
@@ -684,7 +692,8 @@ def input_length(path):
 
 
 def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports=(), *, key_at=None,
-                walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None, buff_at=None, haybot_at=None, wires_at=None):
+                walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None, barry_at=None, buff_at=None, haybot_at=None,
+                wires_at=None, pauses=()):
     if unlocked:
         saves = folder / "conker-recomp-data/saves"
         saves.mkdir(parents=True, exist_ok=True)
@@ -694,7 +703,7 @@ def play_inputs(args, folder, pad, end, unlocked, mode=None, dumps=(), teleports
     with running(args, folder, pad, end, dumps, cutscenes=mode,
                  teleports=teleports, key_at=key_at, walk=walk, beetles_at=beetles_at, marvin_at=marvin_at,
                  pitchfork_at=pitchfork_at, barry_at=barry_at, buff_at=buff_at,
-                 haybot_at=haybot_at, wires_at=wires_at) as proc:
+                 haybot_at=haybot_at, wires_at=wires_at, pauses=pauses) as proc:
         log, scenes, rows = finish(proc, folder, None if timed else end, timeout + end // 30)
     loaded = re.search(r"replaying (\d+) frames", log)
     require(loaded and int(loaded[1]) >= end, "incomplete input replay")
@@ -1008,8 +1017,8 @@ def beetle_path(inputs, walk, start):
 
 
 def check_beetles(log, rows, events, arrival):
-    targets = set(re.findall(r"test beetle shot at slot (\d+) ", log))
-    require(targets == {"9", "10", "11", "12"}, "missing slingshot targets")
+    targets = set(re.findall(r"test beetle shot (\d+) at input", log))
+    require(targets == {"1", "2", "3", "4"}, "missing slingshot targets")
     # The logger compares adjacent frames only while the event table
     # pointer stays fixed. Read the result after the farmyard has loaded.
     route = [[6, event] for event in (10, 20, 19, 21, 22)]
@@ -1610,11 +1619,396 @@ def gargoyle(args, folder, entry, mode):
     return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
 
 
+def tower_inputs(name="bats-tower", frames=17596):
+    # Controller changes only. Preserve both sticks for the camera and swimming. Takes that aim a gun
+    # also keep the mouse ("-" while it is free) and the control settings recorded with each frame.
+    inputs = []
+    at = 1
+    for line in (DATA / f"{name}.pad").read_text().splitlines():
+        if line.startswith("#"):
+            continue
+        duration, mask, x, y, rx, ry, *extra = line.split()
+        buttons = "+".join(name for name, bit in regress.BUTTONS.items() if int(mask, 16) & bit)
+        inputs.append(dict(at=at, hold=int(duration), buttons=buttons,
+                           stick=[int(x), int(y)], right=[int(rx), int(ry)]))
+        if extra:
+            mx, my, flags = extra
+            inputs[-1]["flags"] = int(flags, 16)
+            if mx != "-":
+                inputs[-1]["mouse"] = [int(mx), int(my)]
+        at += int(duration)
+    require(at == frames + 1, f"incomplete {name} input fixture")
+    return inputs
+
+
+def tower_segment(inputs, first, last, at):
+    """Copy an inclusive interval, clipping holds at both ends."""
+    result = []
+    for row in inputs:
+        lo = max(row["at"], first)
+        hi = min(row["at"] + row["hold"] - 1, last)
+        if lo <= hi:
+            result.append(dict(row, at=at + lo - first, hold=hi - lo + 1))
+    return result
+
+
+def tower_quick(source):
+    # Select Mrs Catfish once, cross the inlet and dive through the real trigger.
+    inputs = tower_segment(source, 1, 120, 1) + [press(427, "B", 28)]
+    points = [(240, 7, 250, -1670, 760), (410, 7, -965, -2330, 1640)]
+    walk = [(265, 390, -790, 1300)]
+    # Swim up to the cog, ride the lift and cross the bat platforms to the cash.
+    inputs += tower_segment(source, 1154, 1508, 455)
+    inputs += tower_segment(source, 1557, 1846, 810)
+    inputs += tower_segment(source, 1886, 1886, 1100)
+    points += [(1201, 11, -2333, 915, 1235), (1341, 11, -2353, 2195, 1256),
+               (1491, 11, -1760, 2740, 2520), (1671, 11, -3460, -2110, -820)]
+    walk.append((1511, 1591, -1850, 2670))
+
+    # Land in water before approaching the cogs to avoid fatal fall damage.
+    # Each ambush faces the moving target, pans once and walks up for pickup.
+    base = 1737
+    inputs += [press(base + 35, "A", 6)] + [press(base + t, "B", 3) for t in (114, 464, 810)]
+    for start, approaches, path in [
+        (240, [(5, -3569, -1440, -1233)],
+         [(35, 75, -3750, -1400), (82, 106, -3510, -1160), (155, 193, -3457, -1139)]),
+        (590, [(440, -4368, -1410, -2530)],
+         [(458, 479, -4368, -2700), (505, 545, -4386, -2707)]),
+        (940, [(790, -4350, -1400, -2030), (802, -4397, -1456, -1890)],
+         [(803, 847, -4397, -1743), (852, 906, -4400, -1740)]),
+    ]:
+        points.extend((base + t, 11, x, y, z) for t, x, y, z in approaches)
+        walk.extend((base + a, base + b, x, z) for a, b, x, z in path)
+        # Carry up the ramp and turn at the top to trigger each handoff.
+        at = base + start
+        points.append((at, 11, -2970, -1510, 1530))
+        walk.extend([(at + 25, at + 77, -3400, 1240), (at + 78, at + 130, -3510, 1400)])
+
+    points.append((base + 1130, 11, -2570, -1425, 1660))
+    for step in range(29):
+        angle = step * math.pi / 4 - math.pi / 2
+        radius = 208 if step < 9 else 260
+        at = base + 1150 + 13 * step
+        walk.append((at, at + 12, round(-2440 + radius * math.cos(angle)),
+                     round(1720 + radius * math.sin(angle))))
+
+    # Pass through the underwater exit, open the safe and jump into Blast Doors.
+    points.extend([(base + 1600, 11, -985, -2300, 1743), (base + 1780, 7, 3410, -1680, 920)])
+    walk.extend((base + a, base + b, x, z) for a, b, x, z in [
+        (1805, 1932, 3970, 932), (1970, 2140, 2310, 692), (2141, 2310, 710, 530),
+        (2311, 2455, -340, 1100), (2456, 2570, -565, 1970), (2571, 2710, -140, 3110)])
+    for jump in range(6):
+        at = base + 1970 + jump * 85
+        inputs.extend([press(at, "A", 7), press(at + 13, "A", 59)])
+    inputs.extend(press(base + t, "A", hold) for t, hold in [(2642, 11), (2655, 19), (2687, 9)])
+    # Continue through the switches and the helmet pad after the safe opens.
+    inputs += tower_segment(source, 14599, 17483, base + 2711)
+    inputs += tower_segment(source, 17530, 17596, base + 5596)
+    return inputs, base + 5663, points, walk
+
+
+def bats_tower(args, folder, entry, mode, route):
+    inputs = tower_inputs()
+    if route == "quick":
+        inputs, end, points, walk = tower_quick(inputs)
+        clock = mode
+    else:
+        # The bats and moving cogs depend on the exact timing of the L presses.
+        end, points, walk, clock = 17596, (), (), "trace"
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, clock,
+                                           (116,), points, walk=walk)
+    check_watch(args, log)
+    path = check_entry(entry, folder, 118, log, scenes)
+    require(path == [29, 7, 11, 7, 11, 7, 18], f"wrong Bats Tower path {path}")
+    expected = [(7, 20)]
+    if clock != "skip":
+        expected.append((7, 4))
+    expected += [(7, 2), (11, 1), (11, 8), (11, 7), (11, 2), (11, 9), (11, 10), (7, 5), (11, 4)]
+    if mode == "keep":
+        expected += [(11, 5), (11, 6), (7, 6), (7, 17), (7, 9), (7, 7), (7, 8)]
+    else:
+        expected += [(7, 6), (7, 7)]
+    expected += [(18, 1), (18, 2)]
+    actual = [(c.scene, c.script) for c in cuts]
+    require(actual == expected, f"wrong introductions, cog deliveries or safe sequence {actual}")
+    if mode == "skip":
+        require(all(c.skipped for c in cuts[int(clock == "trace"):]), "missed a Bats Tower skip")
+    # Cash alone does not advance the tower objective. Check both, the crank,
+    # dogfish, safe and both locks before accepting the helmet handoff.
+    after = 118
+    for scene, event in [(11, 85), (11, 86), (11, 81), (11, 83), (7, 70), (7, 71), (18, 75), (18, 76)]:
+        after = event_after(log, scene, event, 3, after)
+    event_after(log, 18, 77, 1, after - 1)
+    require(math.dist(position(rows[-1]), (3, -734, -845)) < 25, "missed the helmet pad")
+    return dict(cutscenes=mode, scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
+
+
+def pisstastic_quick(source):
+    # The imps depend on the skip timing and precise aiming with both sticks.
+    inputs = tower_segment(source, 1, 2193, 1)
+    points, walk = [], []
+    # Slam each corner switch, then approach the exposed boiler and swing.
+    # The last switch holds Conker in its landing animation for longer.
+    for at, sx, sz in [(2220, -1, 1), (3020, -1, -1), (3820, 1, -1), (4620, 1, 1)]:
+        last = at == 4620
+        approach = at + (455 if last else 310)
+        points.extend([(at, 10, 1382 * sx, 204, 1393 * sz),
+                       (approach, 10, 570 * sx, 2, 570 * sz)])
+        inputs.extend([press(at + 48, "Z+A", 12), press(at + 193, "Z+A", 12),
+                       press(approach + 70, "B"), press(approach + 152, "L")])
+        if last:
+            inputs.append(press(approach + 76, "B", 3))
+        else:
+            inputs.append(press(approach + 170, "L"))
+        walk.append((approach + 22, approach + 95, 0, 0))
+
+    # Push the first ball, reposition behind the second and steer it to the door.
+    inputs += tower_segment(source, 7140, 7510, 5243)
+    points.append((5630, 10, 240, -9, -840))
+    walk.append((5650, 5998, -1650, 300))
+    # Preserve the safe pickup and the entire chase, including the final cash.
+    inputs += tower_segment(source, 8085, 10208, 5999)
+    return inputs, 8122, points, walk
+
+
+def check_bullfish(log, rows, cuts):
+    expected = [(10, s) for s in (2, 3, 4, 8, 11, 8, 8, 10, 5, 12)]
+    expected += [(18, 3)] + [(7, s) for s in (18, 10, 15, 3, 3, 11, 16)]
+    actual = [(c.scene, c.script) for c in cuts]
+    require(actual == expected, f"wrong boiler or bullfish sequence {actual}")
+    unskipped = [(c.scene, c.script) for c in cuts if not c.skipped]
+    require(unskipped == [(10, 8)] * 3 + [(10, 12), (7, 18)], f"unexpected skip timing {unskipped}")
+    # Event 72 fires on entering the pool. Require the escape and reward as well.
+    after = 238
+    for scene, event in [(10, 134), (10, 135), (10, 136), (18, 79), (7, 72), (7, 73), (7, 74)]:
+        after = event_after(log, scene, event, 3, after)
+    require(after < len(rows) and int(rows[-2][2], 16) == 7 and int(rows[-1][2], 16) == 6,
+            "expected to stop on the first Windy frame after the reward")
+    require(math.dist(position(rows[-1]), (-4506, -2037, 5332)) < 25, "wrong Windy entrance")
+
+
+def pisstastic(args, folder, entry, route):
+    inputs = tower_inputs("pisstastic", 10208)
+    end, points, walk = 10208, (), ()
+    if route == "quick":
+        inputs, end, points, walk = pisstastic_quick(inputs)
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, "trace",
+                                          (236,), points, walk=walk)
+    check_watch(args, log)
+    path = check_entry(entry, folder, 238, log, scenes)
+    require(path == [29, 10, 18, 7, 6], f"wrong route from Pisstastic to Windy {path}")
+    require(log.count("[conker] teleport: scene ") == len(points), "unexpected teleport count")
+    check_bullfish(log, rows, cuts)
+    return dict(cutscenes="skip", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
+
+
+def raptor_food_quick(source):
+    # The arena fight keeps its timing. Only the walk back to Windy is shortened.
+    inputs = tower_segment(source, 1, 14754, 1)
+    inputs += [press(t, "L", 4) for t in (14831, 14843, 15101, 15113, 15375, 15387)]
+    points = [(14760, 20, -4900, 360, 1300), (14958, 25, 2300, 4830, 1690), (15140, 55, -2564, -360, -1150),
+              (15185, 53, -1137, -2400, 760), (15305, 44, 150, 700, 2180)]
+    walk = [(14766, 14826, -5600, 1480), (14849, 14927, -10400, 330), (14964, 15025, 3300, 2100),
+            (15038, 15095, 60, -2100), (15146, 15154, -2620, -1500), (15191, 15274, -300, 60),
+            (15311, 15359, 95, 2600)]
+    return inputs, 15521, points, walk
+
+
+def raptor_food(args, folder, entry, route):
+    inputs = tower_inputs("raptor-food", 17313)
+    end, points, walk = 17313, (), ()
+    if route == "quick":
+        inputs, end, points, walk = raptor_food_quick(inputs)
+    at = select(entry)[-1]["at"]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, "trace",
+                                          (at - 2,), points, walk=walk)
+    check_watch(args, log)
+    path = check_entry(entry, folder, at, log, scenes)
+    require(path == [29, 20, 25, 55, 53, 44, 6], f"wrong route from Raptor Food to Windy {path}")
+    require(log.count("[conker] teleport: scene ") == len(points), "unexpected teleport count")
+    check_buga(log, rows, cuts, at)
+    return dict(cutscenes="skip", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
+
+
+def check_buga(log, rows, cuts, after):
+    expected = [(20, s) for s in (1, 17, 16, 10, 7, 19, 15, 12, 5, 6, 5, 6, 5, 5, 5, 5, 5, 6, 21, 25)]
+    expected += [(55, 4), (6, 34)]
+    actual = [(c.scene, c.script) for c in cuts]
+    require(actual == expected, f"wrong raptor or Buga sequence {actual}")
+    # Dining Dino, Buga the Knut, the cash and the way out of the volcano.
+    for scene, event in [(20, 113), (20, 114), (20, 115), (55, 116), (6, 14)]:
+        after = event_after(log, scene, event, 3, after)
+    require(math.dist(position(rows[-1]), (-3762, -1892, -2805)) < 25, "wrong Windy entrance")
+
+
+@dataclass(frozen=True)
+class Take:
+    """A recorded stretch of the story, played back with its own movement and skip timing."""
+    entry: str
+    goal: str
+    end: int
+    path: tuple        # scenes from the CHAPTERS screen on
+    cutscenes: tuple   # (scene, script)
+    events: tuple      # (scene, event) finished in this order
+    finish: tuple      # Conker's last position
+    pauses: tuple = ()
+    picture: bool = False
+    select: int = 0    # the A press that chose the chapter, when it was not the menu script's
+
+
+TAKES = {
+    # These three recordings chose the chapter by hand.
+    "poo-cabin": Take(
+        "windy-poo-cabin", "Poo Cabin, Pruned, Yee Haa! and the sewers through Great Balls of Poo", 20948,
+        (29, 44, 0, 44, 6),
+        ((44, 1), (0, 1), (0, 2), (0, 3), (0, 6), (0, 10), (0, 10), (0, 11), (0, 8), (44, 3), (44, 2), (6, 33),
+         (6, 13), (6, 11), (6, 17), (6, 26), (6, 10), (6, 12), (6, 15)),
+        ((44, 118), (0, 132), (0, 133), (44, 121), (44, 120), (6, 26), (6, 28), (6, 29), (6, 30),
+         (6, 31), (6, 27), (6, 32)), (-4890, -2037, 5817), select=118),
+    "sloprano": Take(
+        "sloprano-corn-off-the-cob", "The whole of Sloprano and The Bluff to Uga Buga", 19579,
+        (29, 53, 29, 55, 25),
+        ((53, 7), (53, 9), (53, 5), (53, 4), (53, 1), (53, 2), (53, 3), (53, 6), (53, 10), (29, 5), (55, 1)),
+        ((53, 122), (53, 123), (53, 124), (53, 125), (55, 196)), (2308, 2451, -1623), select=158),
+    "drunken-gits": Take(
+        "uga-buga-drunken-gits", "Drunken Gits through Sacrifice, Phlegm, Worship, Rock Solid, Bomb Run and Mugged",
+        45174, (29, 2, 67, 2, 66, 67, 66, 2, 49, 56, 2, 66, 67, 68, 50, 20),
+        ((2, 2), (2, 3), (67, 3), (67, 4), (2, 14), (2, 4), (2, 10), (2, 6), (67, 1), (2, 7), (2, 12), (2, 9),
+         (49, 6), (49, 7), (49, 6), (49, 1), (49, 2), (49, 7), (49, 6), (49, 8), (49, 3), (49, 8), (49, 4),
+         (49, 5), (49, 10), (56, 1), (67, 2), (50, 1), (20, 1), (20, 2)),
+        ((2, 87), (2, 88), (67, 102), (67, 103), (2, 89), (2, 95), (2, 94), (67, 104), (2, 96), (2, 91), (49, 108),
+         (49, 107), (49, 110), (2, 179), (50, 130), (50, 131)), (916, -38, -2301),
+        ((20784, 71116, 2286220301),), select=178),
+    "clangs-lair": Take(
+        "bats-tower-clangs-lair", "Cross Clang's lair with the helmet and come out at Pisstastic", 8960, (29, 18, 23, 10),
+        ((18, 2),), ((23, 80),), (27, 511, -1986)),
+    "wasps-revenge": Take(
+        "windy-wasps-revenge", "Wasps' Revenge through the wasps' nest and back to Windy", 9876, (29, 6, 39, 6),
+        ((6, 34), (6, 28), (39, 2), (39, 1), (6, 29), (6, 30)),
+        ((6, 11), (39, 43), (6, 13), (6, 12), (6, 44), (6, 35)), (1078, -3398, -2889)),
+    "mr-barrel": Take(
+        "windy-mr-barrel", "Mr Barrel, Mr Death and the graveyard to the Count's mansion", 17600,
+        (29, 6, 65, 61, 60),
+        ((6, 4), (6, 19), (6, 18), (6, 32), (65, 6), (65, 1), (65, 8), (65, 5), (65, 3), (65, 7), (65, 1), (65, 7),
+         (65, 9), (65, 4), (61, 1), (60, 1)),
+        ((6, 40), (6, 39), (65, 166), (65, 167), (60, 169)), (666, 99, -1356)),
+    "count-batula": Take(
+        "spooky-count-batula", "Feed Count Batula until the zombies arrive", 21700, (29, 60),
+        ((60, 1), (60, 8), (60, 10), (60, 11), (60, 8), (60, 10), (60, 11), (60, 12)), ((60, 170),), (1787, 90, 31)),
+    # The camera looks at the drawn depth picture, so without a renderer it stops following the take.
+    # The pause's seed has the high word of the game's 64-bit random state set.
+    "zombies": Take(
+        "spooky-zombies", "Collect the mansion's keys, ride out and pass the broken bridge to Power's Off", 35147,
+        (29, 60, 61, 60, 61, 65, 41, 6, 19),
+        ((60, 15), (60, 16), (60, 13), (60, 1), (41, 8), (6, 24), (19, 2)),
+        ((60, 172), (60, 171), (65, 173), (41, 9), (6, 13), (6, 197)), (-167, 1186, -3092),
+        ((1660, 9200, 1 << 32 | 605099350),), True),
+    "powers-off": Take(
+        "its-war-powers-off", "Power's Off, TNT and the beach through Casualty Dept. to the machine gun nest", 23470,
+        (29, 19, 4, 27, 30, 47, 38),
+        ((19, 2), (19, 11), (19, 3), (19, 4), (19, 13), (19, 7), (19, 6), (19, 12), (19, 8), (4, 9), (4, 1), (4, 2),
+         (27, 1), (27, 2), (47, 1), (47, 2), (47, 3), (38, 1)),
+        ((19, 158), (19, 159), (4, 138), (4, 139), (27, 142), (30, 144), (47, 164), (47, 165)), (764, 0, 167),
+        ((22760, 45430, 1 << 32 | 410272804),)),
+    # Keeps a game over in the tank section. Choosing The Tower from boot instead plays the lab differently.
+    "casualty-dept": Take(
+        "its-war-casualty-dept", "Casualty Dept. through Rodent, the tank, The Tower and Little Girl to The Experiment",
+        43520, (29, 47, 38, 28, 14, 40, 14, 24, 29, 14, 29, 14, 35),
+        ((47, 1), (47, 2), (47, 3), (38, 1), (38, 2), (28, 6), (28, 9), (28, 8), (28, 5), (28, 1), (14, 2),
+         (40, 1), (14, 1), (14, 1), (35, 2), (35, 1), (35, 3), (35, 5), (35, 7), (35, 12), (35, 13), (35, 6),
+         (35, 21), (35, 14), (35, 10), (35, 21), (35, 15), (35, 11), (35, 23)),
+        ((47, 164), (47, 165), (38, 145), (38, 146), (28, 147), (28, 148), (28, 150), (28, 149), (14, 152),
+         (14, 154), (40, 156), (14, 155), (35, 161), (35, 162)), (2265, 1040, -75)),
+    # Leaves out the two failed attempts. The clock and random state go on as if they had been played.
+    "countdown": Take(
+        "its-war-countdown", "Beat the lasers before the time runs out and reach the beach", 4489,
+        (29, 35, 27, 4),
+        ((27, 4),),
+        ((27, 143),), (-952, -273, 3916), ((1629, 2811, 5138090109),)),
+    "peace-at-last": Take(
+        "its-war-peace-at-last", "Leave the beach, play the whole Heist and return to the title", 27864,
+        (29, 4, 19, 59, 57, 54, 58, 64, 24, 29, 33),
+        ((4, 4), (19, 16), (59, 1), (57, 4), (57, 5), (54, 1), (54, 7), (54, 1), (54, 7), (54, 5), (54, 8),
+         (54, 9), (54, 4), (58, 1), (64, 8), (64, 10), (64, 2), (64, 2), (64, 5), (64, 1), (64, 3), (64, 1),
+         (64, 3), (64, 1), (64, 4), (64, 18), (24, 16)),
+        ((4, 141), (19, 160), (59, 42), (57, 175), (57, 176), (54, 177), (58, 178), (64, 180), (64, 181),
+         (64, 182)), (0, 0, -491)),
+}
+
+
+def visible(args):
+    # The 4:3 window of the recordings. A wider view wakes other zombies and the take drifts.
+    args = copy(args)
+    args.windowed = True
+    if args.binary.resolve() == regress.DEFAULT_BINARY.resolve():
+        args.binary = regress.ROOT / "build/rt64" / regress.DEFAULT_BINARY.name
+        require(args.binary.exists(), "this route needs the standalone RT64 executable in build/rt64")
+    return args
+
+
+def quick_take(name):
+    """A shortened recording: its inputs, length, teleports and the frames each one leaves out."""
+    rows = {"end": [], "teleport": [], "cut": []}
+    for line in (DATA / f"{name}-quick.pad").read_text().splitlines():
+        fields = line.split()
+        if fields[0] == "#" and fields[1] in rows:
+            rows[fields[1]].append(tuple(fields[2:]))
+    end = int(rows["end"][0][0])
+    return tower_inputs(f"{name}-quick", end), end, rows["teleport"], rows["cut"]
+
+
+def take(args, folder, entry, name, route):
+    expected = TAKES[name]
+    if expected.picture:
+        args = visible(args)
+    if route == "quick":
+        inputs, end, points, pauses = quick_take(name)
+    else:
+        inputs, end, points, pauses = tower_inputs(name, expected.end), expected.end, (), expected.pauses
+    at = expected.select or select(entry)[-1]["at"]
+    log, scenes, rows, cuts = play_inputs(args, folder, script(inputs, end), end, True, "trace", (at - 2,), points,
+                                          pauses=pauses)
+    check_watch(args, log)
+    path = check_entry(entry, folder, at, log, scenes)
+    require(path == list(expected.path), f"wrong {name} path {path}")
+    require(log.count("[conker] teleport: scene ") == len(points), "unexpected teleport count")
+    require(log.count("[conker] test cut: ") == len(pauses), "wrong number of pauses left out")
+    check_take(expected, log, rows, cuts, at)
+    return dict(cutscenes="skip", scripts=len(cuts), skipped=sum(c.skipped for c in cuts), frames=len(rows) + 1)
+
+
+def check_take(route, log, rows, cuts, after):
+    actual = tuple((c.scene, c.script) for c in cuts)
+    require(actual == route.cutscenes, f"wrong cutscene sequence {actual}")
+    for scene, event in route.events:
+        after = event_after(log, scene, event, 3, after - 1)  # two can finish on one frame
+    require(math.dist(position(rows[-1]), route.finish) < 25, f"wrong finish {position(rows[-1])}")
+
+
 SHORTCUTS = {
     "teleport": ("hungover-scaredy-birdy", scaredy_birdy),
     "teleport-pan-handled": ("hungover-pan-handled", pan_handled),
     "teleport-gargoyle": ("hungover-gargoyle", gargoyle),
 }
+
+
+def play_whole_game(args, folder, route):
+    game = whole_game.load(route)
+    end = len(game.rows)
+    # The recordings' port settings. Only their inputs differ from the opening's.
+    header = [line for line in script(opening_pad(), 1).splitlines() if line.startswith("#")]
+    pad = "\n".join(header + [f"{i} {2 * i} {row}" for i, row in enumerate(game.rows, 1)]) + "\n"
+    try:
+        with running(args, folder, pad, end, cutscenes="trace", teleports=game.teleports, pauses=game.cuts,
+                     clear_depth=True, speed=64) as proc:
+            log, _, rows = finish(proc, folder, end, 900 + end // (20 if getattr(args, "watch", False) else 40))
+    finally:
+        # Too large to keep with a failure's logs, and always the same.
+        (folder / "cuts.log").unlink(missing_ok=True)
+    require(f"replaying {end} frames of input" in log, "the game did not read every input")
+    # A game over shows a film in the same room and returns to the title too.
+    require(re.search(r"test cutscene begin at frame \d+ scene 24 script 19\b", log), "the final film did not play")
+    whole_game.check(game.checks, trace(log, rows))
 
 
 def cases(entries):
@@ -1623,8 +2017,20 @@ def cases(entries):
     for name, (key, test) in SHORTCUTS.items():
         for mode in ("skip", "keep"):
             yield f"{name}-{mode}", "teleport", partial(test, entry=by_key[key], mode=mode)
+    for name, expected in TAKES.items():
+        for route in ("quick", "long"):
+            if route == "long" or name not in LONG_ONLY:
+                yield f"{name}-{route}-skip", "story", partial(
+                    take, entry=by_key[expected.entry], name=name, route=route)
     for route in ("quick", "long"):
+        yield f"raptor-food-{route}-skip", "story", partial(
+            raptor_food, entry=by_key["uga-buga-raptor-food"], route=route)
+        yield f"pisstastic-{route}-skip", "story", partial(
+            pisstastic, entry=by_key["bats-tower-pisstastic"], route=route)
         for mode in ("skip", "keep"):
+            if route == "quick" or mode == "skip":
+                yield f"bats-tower-{route}-{mode}", "story", partial(
+                    bats_tower, entry=by_key["bats-tower-mrs-catfish"], mode=mode, route=route)
             yield f"hungover-{route}-{mode}", "story", partial(
                 hungover, entry=by_key["hungover-scaredy-birdy"], mode=mode, route=route)
             yield f"mrs-bee-{route}-{mode}", "story", partial(
@@ -1648,6 +2054,8 @@ def cases(entries):
             yield f"slam-dunk-{route}-{mode}", "story", partial(
                 slam_dunk, entry=by_key["barn-boys-slam-dunk"], mode=mode, route=route)
     yield "opening", "story", opening
+    for route in ("quick", "long"):
+        yield f"whole-game-{route}", "whole", partial(play_whole_game, route=route)
     for entry in entries:
         yield entry.key, "entry", lambda args, folder, e=entry: story(args, folder, e, image)
     yield "ending", "story", lambda args, folder: story(args, folder, entries[-1], image, True)
@@ -1657,7 +2065,16 @@ def cases(entries):
 
 
 STORY_ROUTES = ("hungover", "mrs-bee", "dung-beetles", "marvin", "mad-pitchfork", "sunny-days", "barry-co",
-                "buff-you", "haybot-wars", "frying-tonight", "slam-dunk")
+                "buff-you", "haybot-wars", "frying-tonight", "slam-dunk", "bats-tower", "pisstastic",
+                "raptor-food", *TAKES)
+# Recorded movement only so far.
+LONG_ONLY = tuple(name for name in TAKES if not (DATA / f"{name}-quick.pad").exists())
+# The story from New Game to the title after the credits, in order. Each part after the opening
+# starts from CHAPTERS, so the walks between some of them are not played.
+GAME = ("hungover", "dung-beetles", "marvin", "mad-pitchfork", "sunny-days", "barry-co", "buff-you", "haybot-wars",
+        "frying-tonight", "slam-dunk", "poo-cabin", "bats-tower", "clangs-lair", "pisstastic", "sloprano",
+        "drunken-gits", "raptor-food", "wasps-revenge", "mr-barrel", "count-batula", "zombies", "powers-off",
+        "casualty-dept", "countdown", "peace-at-last")
 
 
 def choose(entries, selectors):
@@ -1667,14 +2084,21 @@ def choose(entries, selectors):
     quick = {e.key for e in entries if e.row == 0} | {"local-deathmatch"}
     quick.update(name + "-quick-skip" for name in STORY_ROUTES)
     quick.update(name + "-skip" for name in SHORTCUTS)
+    game = [f"{name}-{'long' if name in LONG_ONLY else 'quick'}-skip" for name in GAME]
+    if list(selectors) == ["game"]:
+        by_name = {case[0]: case for case in available}
+        return [by_name[name] for name in ("opening", *game)]
     chosen = set()
     for selector in selectors:
         if selector == "all":
-            chosen.update(names)
+            # Not the whole game in one go, which takes too long to run on every change.
+            chosen.update(n for n, g, _ in available if g != "whole")
         elif selector in SHORTCUTS:
             chosen.add(selector + "-skip")
         elif selector == "quick":
             chosen.update(quick)
+        elif selector == "game":
+            chosen.update(("opening", *game))
         elif selector in groups:
             chosen.update(n for n, g, _ in available if g == selector)
         else:
@@ -1719,7 +2143,7 @@ def run_case(args, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("selectors", nargs="*",
-                        help=f"{', '.join(STORY_ROUTES)}, quick, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
+                        help=f"{', '.join(STORY_ROUTES)}, quick, game, whole-game, {', '.join(SHORTCUTS)}, entry, story, local, online, all, "
                              "chapter prefix or case name")
     parser.add_argument("--list", action="store_true", help="print the plan without launching")
     parser.add_argument("--rom", type=Path, default=regress.default_rom())
@@ -1739,12 +2163,30 @@ def main():
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
+    if args.selectors == ["whole-game"] and not (args.record or args.replay or args.cutscenes):
+        args.selectors = [f"whole-game-{args.route or 'quick'}"]
+        if args.watch and args.binary == regress.DEFAULT_BINARY:
+            args.binary = regress.ROOT / "build/rt64" / regress.DEFAULT_BINARY.name
+        args.route = None
+        whole = True
+    else:
+        whole = False
     continuous = (len(args.selectors) == 1 and args.selectors[0] in STORY_ROUTES) or (
         not args.selectors and bool(args.route or args.watch))
-    if args.watch or args.route or continuous:
+    if not whole and (args.watch or args.route or continuous):
         if not continuous or args.record or args.replay:
-            parser.error(f"--route and --watch apply to {', '.join(STORY_ROUTES)}")
+            parser.error(f"--route and --watch apply to whole-game, {', '.join(STORY_ROUTES)}")
         name = args.selectors[0] if args.selectors else "hungover"
+        if name == "pisstastic" and args.cutscenes == "keep":
+            parser.error("Pisstastic uses the recorded skip timing for both travel routes.")
+        if name == "bats-tower" and args.route == "long" and args.cutscenes == "keep":
+            parser.error("Bats Tower long uses recorded skip timing. Use --route quick for full cutscenes.")
+        if name in ("raptor-food", *TAKES) and args.cutscenes == "keep":
+            parser.error(f"{name} uses the recorded skip timing.")
+        if name in LONG_ONLY:
+            if args.route == "quick":
+                parser.error(f"{name} has no quick route yet. Use --route long.")
+            args.route = "long"
         args.selectors = [f"{name}-{args.route or 'quick'}-{args.cutscenes or 'skip'}"]
         if args.watch and args.binary == regress.DEFAULT_BINARY:
             args.binary = regress.ROOT / "build/rt64" / regress.DEFAULT_BINARY.name
@@ -1782,6 +2224,18 @@ def main():
                 goals[name] = "Shoot all six wires, escape the water and return to the farmyard"
             if name.startswith("slam-dunk-"):
                 goals[name] = "Dunk in the bucket, collect the cash and leave Barn Boys for Windy"
+            if group == "whole":
+                goals[name] = "New Game to the credits in one process, " + (
+                    "walking all the way" if name.endswith("long") else "with teleports in the early sections")
+            recorded = re.sub("-(quick|long)-skip$", "", name)
+            if recorded in TAKES:
+                goals[name] = TAKES[recorded].goal
+            if name.startswith("raptor-food-"):
+                goals[name] = "Raptor Food and Buga the Knut through the return to Windy"
+            if name.startswith("pisstastic-"):
+                goals[name] = "Pisstastic, Brass Monkeys and Bullfish's Revenge through the return to Windy"
+            if name.startswith(("bats-tower-quick-", "bats-tower-long-")):
+                goals[name] = "From Mrs Catfish through all three cogs, the safe and Blast Doors"
             if name.startswith("buff-you-"):
                 goals[name] = "Ride Frankie, defeat the giant haystack and enter Haybot Wars"
             if name.startswith("barry-co-"):
@@ -1806,6 +2260,9 @@ def main():
         if not path or not path.is_file():
             parser.error(f"missing --{arg} (see tests/playthrough/README.md)")
         setattr(args, arg, path.resolve())
+    if any(group == "online" for _, group, _ in selected) and b"CONKER_NET_TEST_INPUT" not in args.binary.read_bytes():
+        parser.error("online matches need a headless test build, made with -DCONKER_SCRIPTED_INPUT=ON "
+                     "(see tests/playthrough/README.md)")
     if any(part.endswith(".app") for part in args.binary.parts):
         parser.error("use a standalone executable, a macOS app bundle changes to your personal profile")
     if args.record:
@@ -1823,7 +2280,7 @@ def main():
         results = list(executor.map(lambda case: run_case(args, case), selected))
     (args.output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
     summary = ["## Playthrough checks", ""]
-    labels = {"teleport": "Story shortcuts", "entry": "Subchapter starts", "story": "Story routes", "local": "Local matches",
+    labels = {"teleport": "Story shortcuts", "entry": "Subchapter starts", "story": "Story routes", "whole": "Whole game", "local": "Local matches",
               "online": "Loopback matches", "recording": "Recorded routes"}
     for group, label in labels.items():
         subset = [r for r in results if r["group"] == group]

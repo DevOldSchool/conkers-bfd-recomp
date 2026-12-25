@@ -201,11 +201,13 @@ def replay_text(case, start, end, switches):
     """A CONKER_FRAME_INPUT_REPLAY log for frames 1..end, with the case's presses from `start`. Each
     press holds its buttons, left stick ("stick", about +-80), right stick ("right", +-127, +y up) and
     mouse motion ("mouse", pixels a frame, +y down; the mouse counts as captured) for `hold` frames.
+    "flags" gives controller 1's record flags for those frames instead of the case's.
     Controller 1 is a pad with a right stick, as the live input records one."""
     buttons = [0] * (end + 1)
     sticks = [(0, 0)] * (end + 1)
     rights = [(0, 0)] * (end + 1)
     mice = [None] * (end + 1)
+    held_flags = [None] * (end + 1)
     # A boot start's own input (menus to a match) at frames from boot, then the case's from `start`.
     presses = [dict(p, at=p["at"] - start) for p in case.get("start", {}).get("input", [])]
     for press in presses + case.get("input", []):
@@ -221,6 +223,8 @@ def replay_text(case, start, end, switches):
                 rights[frame] = tuple(press["right"])
             if "mouse" in press:
                 mice[frame] = tuple(press["mouse"])
+            if "flags" in press:
+                held_flags[frame] = press["flags"]
     flags = PORT_CONNECTED | PORT_RIGHT_STICK
     for name in case.get("port_flags", []):
         flags |= PORT_FLAGS[name]
@@ -231,7 +235,8 @@ def replay_text(case, start, end, switches):
         x, y = sticks[frame]
         rx, ry = rights[frame]
         mouse = f" m1:{mice[frame][0]},{mice[frame][1]},0" if mice[frame] else " m0:0,0,0"
-        lines.append(f"{frame} 0 {flags:x}:{buttons[frame]:04x},{x},{y},{rx},{ry}{idle}{mouse}" + " m0:0,0,0" * 3)
+        port = flags if held_flags[frame] is None else held_flags[frame]
+        lines.append(f"{frame} 0 {port:x}:{buttons[frame]:04x},{x},{y},{rx},{ry}{idle}{mouse}" + " m0:0,0,0" * 3)
     return "\n".join(lines) + "\n"
 
 

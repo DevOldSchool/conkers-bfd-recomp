@@ -9,11 +9,15 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -146,6 +150,7 @@ bool g_started = false;   // under g_mutex: a frame has been sampled
 bool g_mouse_taken[conker::input::kPorts] = {};  // under g_mutex: a port's mouse motion this frame handed out
 thread_local bool t_game_thread = false;  // set on the thread that runs the game frames
 uint32_t g_count_calls = 0;              // game thread only: osGetCount calls this frame
+uint32_t g_frames_cut = 0;               // under g_mutex: frames a test replay left out (test_cuts)
 // Native state the game's memory depends on, carried by a snapshot (runtime/snapshot.hpp): the last
 // frame's record (its frame number is the game's count and clock).
 const bool g_snapshot_fields = [] {
@@ -163,6 +168,10 @@ const bool g_snapshot_fields = [] {
         return true;
     });
     conker::snapshot::add_bools("frame_input.started", &g_started, 1);
+    // Only test replays leave frames out, so a player's snapshots stay as they are.
+    if (std::getenv("CONKER_TEST_CUTS")) {
+        conker::snapshot::add("frame_input.frames_cut", &g_frames_cut, sizeof(g_frames_cut));
+    }
     conker::snapshot::add_bools("frame_input.mouse_taken", g_mouse_taken, conker::input::kPorts);
     return true;
 }();
@@ -175,6 +184,10 @@ const bool g_snapshot_fields = [] {
 // VI manager keeps the OS time with it) keep the clock.
 extern "C" bool (*recomp_get_count_override)(uint32_t* count);
 
+// Under g_mutex: the frame the game's clocks are at. A session's machines have to count alike, and only
+// this one knows of the frames its replay left out before the session.
+uint32_t clock_frame() { return g_record.frame + (conker::net::active() ? 0 : g_frames_cut); }
+
 bool frame_count(uint32_t* count) {
     if (!t_game_thread) {
         return false;
@@ -182,7 +195,7 @@ bool frame_count(uint32_t* count) {
     uint32_t frame;
     {
         std::lock_guard lock(g_mutex);
-        frame = g_record.frame;
+        frame = clock_frame();
     }
     *count = frame * 1562500u + g_count_calls++ * 4096u;
     return true;
@@ -379,13 +392,17 @@ void log_record(const Record& record) {
 }
 
 // CONKER_FRAME_INPUT_REPLAY=<file>: the records of a CONKER_FRAME_INPUT_LOG, by frame number.
-// A headless network test supplies only this machine's pad. Never apply a replay's settings
-// to a peer: the session takes its settings from the host.
+// Refused online. A headless test build (CONKER_SCRIPTED_INPUT) can supply only this machine's pad there,
+// with CONKER_NET_TEST_INPUT, and never a replay's settings: the session takes those from the host.
 template <bool LocalPad = false>
 const std::vector<Record>& replay() {
     static const std::vector<Record> records = [] {
         std::vector<Record> loaded;
+#if CONKER_SCRIPTED_INPUT
         const char* variable = LocalPad ? "CONKER_NET_TEST_INPUT" : "CONKER_FRAME_INPUT_REPLAY";
+#else
+        const char* variable = "CONKER_FRAME_INPUT_REPLAY";
+#endif
         const char* path = std::getenv(variable);
         FILE* file = path != nullptr && path[0] != '\0' ? std::fopen(path, "r") : nullptr;
         if (file == nullptr) {
@@ -531,7 +548,7 @@ std::chrono::steady_clock::time_point clock_now() {
     uint32_t frame;
     {
         std::lock_guard lock(g_mutex);
-        frame = g_record.frame;
+        frame = clock_frame();
     }
     const int64_t rate = frame_rate::sixty_fps() ? 60 : 30;
     return std::chrono::steady_clock::time_point(std::chrono::microseconds(int64_t{frame} * 1000000 / rate));
@@ -726,7 +743,7 @@ void test_setup() {
     done = true;
     const char* speed_spec = std::getenv("CONKER_TEST_SPEED");
     const unsigned long speed = speed_spec != nullptr ? std::strtoul(speed_spec, nullptr, 0) : 0;
-    if (speed > 1 && speed <= 16 && fixed_on()) {
+    if (speed > 1 && speed <= 64 && fixed_on()) {
         ultramodern::set_speed_multiplier(static_cast<uint32_t>(speed));
         std::printf("[conker] test speed x%lu\n", speed);
     }
@@ -799,7 +816,271 @@ bool test_in_cutscene(uint8_t* rdram, uint32_t frame) {
     return script >= 0;
 }
 
-// Offline story replays only. A row is a gameplay input number, scene and x y z.
+// The random seeds to go on from, and the row of test_poses: both wait for test_settled, as the music draws
+// random numbers of its own in between, which depend on where in its tune it is. More are drawn between there
+// and the characters' turn on one frame in ten, so there is a second seed for test_actors.
+std::optional<uint64_t> g_test_seed, g_test_actor_seed;
+std::ofstream g_test_poses;
+std::string g_test_pose_start, g_test_pose_end;
+constexpr uint32_t kRandomSeed = 0x800885B0;  // func_150ADA20's, 64 bits with the high word first
+// Frame counts the game keeps for itself. The first goes from 0 to 7 and picks which enemies think on a frame.
+constexpr uint32_t kGameCounters[] = {0x800BE90C, 0x80085CD0, 0x800BE9AC, 0x800CC250, 0x800E0A90};
+// Each actor's count to its next blink. A blink takes a random number, so when it falls changes every choice after it.
+constexpr uint32_t kActorBlink = 0x800CC2D0 + 0x6E, kActorSize = 0x32C, kActors = 26;
+constexpr uint32_t kHealth = 0x800CC49A;
+// The camera's place, and the controls it eases by: where in Conker's object the pointer to each is, and the words of it.
+struct Words { uint32_t pointer, first, last; };
+constexpr Words kCameraWords[] = {{0x800CC2D0 + 0x31C, 0x130, 0x154}, {0x800CC2D0 + 0x318, 0x250, 0x3B0}};
+
+// Conker's place, speed, turn and the height a fall counts from, to go on in the middle of a step.
+constexpr uint32_t kMotionWords[] = {0x14, 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x3C,
+                                     0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x74, 0x78, 0x8C, 0xB4,
+                                     0xB8, 0xBC, 0xC0, 0xC4, 0x1CC};
+// How far he is through a stride, in the animation that 0x2D0 points to. His height on a slope depends on it.
+constexpr uint32_t kAnimation = 0x800CC2D0 + 0x2D0, kStride = 8;
+// D_800D2E60: a bit for every B action he has used. The first time he only has the idea (a lightbulb),
+// and the chapter select forgets them all.
+constexpr uint32_t kKnownActions = 0x800D2E60;
+// D_800CC2B8: 0 and 1 by turns. func_1504C8BC compares it with an actor's odd or even number, so each
+// half of them thinks on every other frame.
+constexpr uint32_t kActorTurn = 0x800CC2B8;
+constexpr uint32_t kShortCooldown = 0x80040F84;  // D_80040F84: audio frames before another short one
+// The synthesizer (n_syn) and its players. Each player is called again at a sample count of its own, every
+// 16 ms at least. An audio frame is not a multiple of that, so whether a line has ended by a given game
+// frame depends on where in those 16 ms the player is.
+constexpr uint32_t kSynth = 0x8003E640, kSynthSamples = 0x20, kPlayerCall = 0x10;
+constexpr size_t kPlayers = 4;
+
+// Calls `each` with the address of every player's next call, or 0 where there is no player.
+template <typename Each> void player_calls(uint8_t* rdram, Each each) {
+    uint32_t player = static_cast<uint32_t>(MEM_W(0, kseg0(kSynth)));
+    for (size_t i = 0; i < kPlayers; ++i) {
+        const bool here = player >= 0x80000000 && player < 0x80800000 && player % 4 == 0;
+        each(here ? player + kPlayerCall : 0);
+        player = here ? static_cast<uint32_t>(MEM_W(0, kseg0(player))) : 0;
+    }
+}
+
+// The address of a word in one of the game's heap blocks, or 0 when there is no block or it ends before the
+// word. What follows a block belongs to someone else: a word written there broke an enemy an hour later.
+uint32_t word_in_block(uint8_t* rdram, uint32_t pointer, uint32_t offset) {
+    const uint32_t block = static_cast<uint32_t>(MEM_W(0, kseg0(pointer)));
+    if ((block & 0xFF800003) != 0x80000000 || block < 0x80000010) return 0;
+    const uint32_t size = static_cast<uint32_t>(MEM_W(-4, kseg0(block))) & 0xFFFFFF;  // under its flags
+    return offset + 4 <= size && block + offset < 0x80800000 ? block + offset : 0;
+}
+
+// Calls `each` with the address of every camera word, or 0 for each one that is not there.
+template <typename Each> void camera_words(uint8_t* rdram, Each each) {
+    for (const Words& words : kCameraWords) {
+        for (uint32_t at = words.first; at < words.last; at += 4) each(word_in_block(rdram, words.pointer, at));
+    }
+}
+
+float test_float(uint8_t* rdram, uint32_t address) {
+    const uint32_t bits = MEM_W(0, kseg0(address));
+    float value;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+// Offline story replays only: the start-menu pauses left out of a recording. A row is the first input
+// after a pause, the frames left out before it and the random seed the recording had by then. Only the
+// clock and the seed go on, as they did while the game waited: nothing about the story or Conker.
+// Where one recording is joined to another, a row can add the game's own frame counts to go on from.
+// A word given as "-" stays as the game has it.
+void test_cuts(uint8_t* rdram, uint32_t input) {
+    static const char* path = std::getenv("CONKER_TEST_CUTS");
+    if (!path) return;
+    static std::ifstream file(path);
+    static uint32_t next = 0, frames = 0;
+    static uint64_t seed = 0;
+    static std::optional<uint64_t> actor_seed;
+    // The game's frame counts, every actor's blink, Conker's health and then the words of camera_words.
+    static std::vector<std::optional<uint32_t>> state;
+    constexpr size_t kBlinks = std::size(kGameCounters), kHealthWord = kBlinks + kActors, kCamera = kHealthWord + 1;
+    if (!next) {
+        std::string line;
+        if (!std::getline(file, line)) return;
+        std::istringstream row(line);
+        bool valid = static_cast<bool>(row >> next >> frames >> seed);
+        actor_seed.reset();
+        if (valid && row.peek() == '/') {
+            uint64_t second = 0;
+            row.ignore();
+            if (row >> second) actor_seed = second;
+        }
+        state.clear();
+        for (std::string word; row >> word;) {
+            uint32_t value = 0;
+            const char* end = word.data() + word.size();
+            const auto read = std::from_chars(word.data(), end, value, state.size() < kCamera ? 10 : 16);
+            const bool number = read.ec == std::errc{} && read.ptr == end;
+            valid = valid && (number || word == "-");
+            state.push_back(number ? std::optional(value) : std::nullopt);
+        }
+        if (!valid || (!state.empty() && state.size() < kHealthWord) || next < input) {
+            std::fprintf(stderr, "[conker] invalid test cut file\n");
+            std::_Exit(1);
+        }
+    }
+    if (input != next) return;
+    g_test_seed = seed;
+    g_test_actor_seed = actor_seed;
+    const auto word = [](size_t i) { return i < state.size() ? state[i] : std::nullopt; };
+    const auto put = [&](size_t i, uint32_t address) {
+        if (word(i) && address) MEM_W(0, kseg0(address)) = static_cast<int32_t>(*word(i));
+    };
+    for (size_t i = 0; i < kBlinks; ++i) put(i, kGameCounters[i]);
+    for (uint32_t i = 0; i < kActors; ++i) {
+        if (word(kBlinks + i)) {
+            MEM_B(0, kseg0(kActorBlink + i * kActorSize)) = static_cast<int8_t>(*word(kBlinks + i));
+        }
+    }
+    if (word(kHealthWord)) MEM_B(0, kseg0(kHealth)) = static_cast<int8_t>(*word(kHealthWord));
+    size_t motion = kCamera;
+    camera_words(rdram, [&](uint32_t) { ++motion; });
+    const size_t stride = motion + std::size(kMotionWords), sound = stride + 1;
+    // Actors wait for each other's lines to end, so the sound goes on from the same point too.
+    if (word(sound)) conker::frame_input::set_queued_samples(*word(sound));
+    put(sound + 1, kShortCooldown);
+    put(sound + 2, kKnownActions);
+    put(sound + 3, kKnownActions + 4);
+    if (word(sound + 4)) MEM_BU(0, kseg0(kActorTurn)) = static_cast<uint8_t>(*word(sound + 4));
+    const uint32_t now = static_cast<uint32_t>(MEM_W(kSynthSamples, kseg0(kSynth)));
+    player_calls(rdram, [&, i = sound + 5](uint32_t address) mutable {
+        constexpr uint32_t kPeriod = 400;  // samples in 16 ms, and some more
+        const std::optional<uint32_t> left = word(i++);
+        if (address && left && *left < kPeriod && static_cast<uint32_t>(MEM_W(0, kseg0(address))) - now < kPeriod) {
+            MEM_W(0, kseg0(address)) = static_cast<int32_t>(now + *left);
+        }
+    });
+    // His movement corrects a small drift. It never brings him back to a route he has left.
+    constexpr float kMotionReach = 80.0F;
+    float apart[3] = {};
+    for (size_t i = 0; i < std::size(apart); ++i) {
+        if (const auto place = word(motion + i)) {
+            apart[i] = std::bit_cast<float>(*place) - test_float(rdram, 0x800CC2D0 + kMotionWords[i]);
+        }
+    }
+    if (std::hypot(apart[0], apart[1], apart[2]) < kMotionReach) {
+        camera_words(rdram, [&, i = kCamera](uint32_t address) mutable {
+            const size_t at = i++;
+            const bool pointer = word(at) && (*word(at) & 0xFF800000) == 0x80000000 && *word(at) != 0x80000000;
+            if (!pointer) put(at, address);
+        });
+        for (size_t i = 0; i < std::size(kMotionWords); ++i) put(motion + i, 0x800CC2D0 + kMotionWords[i]);
+        // Both have to look like a time: anything else in its place can hang the game.
+        const uint32_t stride_at = word_in_block(rdram, kAnimation, kStride);
+        const auto animation_time = [](float time) { return time >= 0 && time < 900; };
+        if (word(stride) && stride_at && animation_time(std::bit_cast<float>(*word(stride))) &&
+            animation_time(test_float(rdram, stride_at))) {
+            put(stride, stride_at);
+        }
+    }
+    {
+        std::lock_guard lock(g_mutex);
+        g_frames_cut += frames;
+    }
+    std::printf("[conker] test cut: %u frames left out at input %u\n", frames, input);
+    next = 0;
+}
+
+void write_test_pose() {
+    if (!g_test_pose_start.empty()) g_test_poses << g_test_pose_start << g_test_pose_end << '\n' << std::flush;
+    g_test_pose_start.clear();
+}
+
+// Offline story replays only: writes what test_cuts and test_teleports take for every input, so a
+// recording's own positions can be used to shorten or join it. A row is the input, scene, x y z, yaw,
+// facing, camera yaw, random seed and the game's frame counts. The scene is -1 where Conker cannot be placed, as in a cutscene.
+void test_poses(uint8_t* rdram, uint32_t input) {
+    static const char* path = std::getenv("CONKER_TEST_POSES");
+    if (!path) return;
+    if (!g_test_poses.is_open()) g_test_poses.open(path);
+    write_test_pose();  // of a frame that never reached test_actors
+    conker::resume::Position at;
+    if (!test_story_playing(rdram) || MEM_BU(0, kseg0(kCutscenePlaying)) != 0 ||
+        !conker::resume::current_position(rdram, &at) || !at.has_view) {
+        at = {};
+        at.scene = -1;
+    }
+    char row[200];
+    std::snprintf(row, sizeof(row), "%u %d %.9g %.9g %.9g %.9g %.9g %.9g ", input, at.scene, at.x, at.y, at.z,
+                  at.yaw, at.facing, at.camera_yaw);
+    g_test_pose_start = row;
+    std::ostringstream file;
+    for (const uint32_t counter : kGameCounters) file << ' ' << static_cast<uint32_t>(MEM_W(0, kseg0(counter)));
+    for (uint32_t i = 0; i < kActors; ++i) {
+        file << ' ' << static_cast<unsigned>(MEM_BU(0, kseg0(kActorBlink + i * kActorSize)));
+    }
+    file << ' ' << static_cast<unsigned>(MEM_BU(0, kseg0(kHealth))) << std::hex;
+    camera_words(rdram, [&](uint32_t address) {
+        file << ' ' << (address ? static_cast<uint32_t>(MEM_W(0, kseg0(address))) : 0);
+    });
+    for (const uint32_t offset : kMotionWords) file << ' ' << static_cast<uint32_t>(MEM_W(offset, kseg0(0x800CC2D0)));
+    const uint32_t stride_at = word_in_block(rdram, kAnimation, kStride);
+    file << ' ' << (stride_at ? static_cast<uint32_t>(MEM_W(0, kseg0(stride_at))) : 0) << ' '
+         << conker::frame_input::queued_samples() << ' ' << static_cast<uint32_t>(MEM_W(0, kseg0(kShortCooldown)))
+         << ' ' << static_cast<uint32_t>(MEM_W(0, kseg0(kKnownActions))) << ' '
+         << static_cast<uint32_t>(MEM_W(4, kseg0(kKnownActions))) << ' '
+         << static_cast<uint32_t>(MEM_BU(0, kseg0(kActorTurn)));
+    const uint32_t now = static_cast<uint32_t>(MEM_W(kSynthSamples, kseg0(kSynth)));
+    player_calls(rdram, [&](uint32_t address) {
+        file << ' ' << (address ? static_cast<uint32_t>(MEM_W(0, kseg0(address))) - now : 0xFFFFFFFF);
+    });
+    g_test_pose_end = file.str();
+}
+
+uint64_t random_seed(uint8_t* rdram) {
+    return uint64_t{static_cast<uint32_t>(MEM_W(0, kseg0(kRandomSeed)))} << 32 |
+           static_cast<uint32_t>(MEM_W(4, kseg0(kRandomSeed)));
+}
+
+void set_random_seed(uint8_t* rdram, std::optional<uint64_t>& seed) {
+    if (!seed) return;
+    MEM_W(0, kseg0(kRandomSeed)) = static_cast<int32_t>(*seed >> 32);
+    MEM_W(4, kseg0(kRandomSeed)) = static_cast<int32_t>(*seed);
+    seed.reset();
+}
+
+// After the music: the first seed of test_cuts and test_poses.
+void test_settled(uint8_t* rdram) {
+    set_random_seed(rdram, g_test_seed);
+    if (!g_test_pose_start.empty()) g_test_pose_start += std::to_string(random_seed(rdram));
+}
+
+// Just before the characters and what they fire take their turn: the second. Not reached while a scene loads.
+void test_actors(uint8_t* rdram) {
+    set_random_seed(rdram, g_test_actor_seed);
+    if (!g_test_pose_start.empty()) g_test_pose_start += '/' + std::to_string(random_seed(rdram));
+    write_test_pose();
+}
+
+// Offline story replays only, with CONKER_TEST_DEPTH=clear. The camera moves off a wall by one line of the
+// last picture's depth, which only a build that draws has. This gives it what func_1512B53C does after a
+// camera cut, a line with nothing in it, so a replay goes the same way in every build.
+void test_camera_depth(uint8_t* rdram, uint32_t view) {
+    static const char* value = std::getenv("CONKER_TEST_DEPTH");
+    static const bool clear = value && std::strcmp(value, "clear") == 0 && g_fixed_step_variable;
+    constexpr uint32_t kDepthLine = 0x8BC, kLinePixels = 0x800BE620;  // D_800BE620: pixels in it
+    if (!clear || conker::net::active()) return;
+    const uint32_t line = static_cast<uint32_t>(MEM_W(kDepthLine, kseg0(view)));
+    const uint32_t pixels = static_cast<uint32_t>(MEM_W(0, kseg0(kLinePixels)));
+    if ((line & 0xFF800000) != 0x80000000 || pixels > 1024) return;
+    for (uint32_t i = 0; i < pixels; ++i) MEM_H(i * 2, kseg0(line)) = static_cast<int16_t>(0xFFFC);
+}
+
+// The first slot with an actor of a model, or 0.
+unsigned test_slot(uint8_t* rdram, int model) {
+    for (unsigned slot = 1; slot < 26; ++slot) {
+        if (MEM_BU(4, kseg0(0x800CC2D0 + slot * 0x32C)) == model) return slot;
+    }
+    return 0;
+}
+
+// Offline story replays only. A row is a gameplay input number, scene and x y z, and optionally the yaw,
+// facing and camera yaw to arrive with.
 void test_teleports(uint8_t* rdram, uint32_t input) {
     static const char* path = std::getenv("CONKER_TEST_TELEPORTS");
     if (!path) return;
@@ -807,36 +1088,62 @@ void test_teleports(uint8_t* rdram, uint32_t input) {
     static uint32_t next = 0;
     static conker::resume::Position to;
     if (!next) {
-        file >> std::ws;
-        if (file.eof()) return;
-        if (!(file >> next >> to.scene >> to.x >> to.y >> to.z)) {
+        std::string line;
+        if (!std::getline(file, line)) return;
+        std::istringstream row(line);
+        to = {};
+        const bool placed = static_cast<bool>(row >> next >> to.scene >> to.x >> to.y >> to.z);
+        to.has_view = placed && !(row >> std::ws).eof();
+        if (!placed || (to.has_view && !(row >> to.yaw >> to.facing >> to.camera_yaw))) {
             std::fprintf(stderr, "[conker] invalid test teleport file\n");
             std::_Exit(1);
         }
     }
     if (input < next) return;
     if (input != next || !test_story_playing(rdram) || MEM_BU(0, kseg0(kCutscenePlaying)) != 0 ||
-        !std::isfinite(to.x) || !std::isfinite(to.y) || !std::isfinite(to.z) ||
-        !conker::resume::teleport(rdram, to)) {
+        !std::isfinite(to.x) || !std::isfinite(to.y) || !std::isfinite(to.z) || !std::isfinite(to.yaw) ||
+        !std::isfinite(to.facing) || !std::isfinite(to.camera_yaw) || !conker::resume::teleport(rdram, to)) {
         std::fprintf(stderr, "[conker] refused test teleport at input %u\n", next);
         std::_Exit(1);
     }
+    // The height Conker last stood at, which a fall is measured from. Being placed lower down is not a fall.
+    uint32_t height;
+    std::memcpy(&height, &to.y, sizeof(height));
+    MEM_W(0x1CC, kseg0(0x800CC2D0)) = height;
+    // On Frankie, Conker follows him: the ride has to come along, or it pulls him straight back.
+    // The link is the slot of what Conker rides, counted from 1.
+    const unsigned slot = test_slot(rdram, 12);
+    if (slot && MEM_BU(0x65, kseg0(0x800CC2D0)) == slot + 1) {
+        const auto frankie = kseg0(0x800CC2D0 + slot * 0x32C);
+        const float at[] = {to.x, to.y, to.z};
+        for (int i = 0; i < 3; ++i) {
+            uint32_t bits;
+            std::memcpy(&bits, &at[i], sizeof(bits));
+            MEM_W(0x14 + i * 4, frankie) = bits;
+        }
+    }
+    std::printf("[conker] test teleport at input %u, game frame %u\n", next, g_record.frame + 1);
     next = 0;
 }
 
 // Each inclusive gameplay interval aims the stick at a world-space landmark.
-// Collision, speed, gravity and camera movement remain under game control.
+// Collision, speed, gravity and camera movement remain under game control. With a fifth number a row ends
+// as soon as he is that near its landmark, and the next can start right away.
 void test_walk(uint8_t* rdram, uint32_t input, Port& pad) {
     static const char* path = std::getenv("CONKER_TEST_WALK");
     if (!path) return;
     static std::ifstream file(path);
     static uint32_t first = 0, last = 0;
-    static float x, z;
-    if (input > last) {
-        file >> std::ws;
-        if (file.eof()) return;
-        if (!(file >> first >> last >> x >> z) || first < input || last < first ||
-            !std::isfinite(x) || !std::isfinite(z)) {
+    static float x, z, reach = 0;
+    // A cutscene can start a few inputs early. Targets it passed over are left out.
+    while (input > last) {
+        const uint32_t previous = reach > 0 ? 0 : last;  // the one before can be over sooner than its row says
+        std::string line;
+        if (!std::getline(file, line)) return;
+        std::istringstream row(line);
+        const bool read = static_cast<bool>(row >> first >> last >> x >> z);
+        if (!(row >> reach)) reach = 0;
+        if (!read || first <= previous || last < first || !std::isfinite(x) || !std::isfinite(z)) {
             std::fprintf(stderr, "[conker] invalid walking target at input %u\n", input);
             std::_Exit(1);
         }
@@ -847,10 +1154,27 @@ void test_walk(uint8_t* rdram, uint32_t input, Port& pad) {
     const float dx = x - player.x, dz = z - player.z;
     const float distance = std::hypot(dx, dz);
     const float forward = player.camera_yaw * (3.14159265f / 180.0f);
+    if (distance < reach) last = input;
     if (std::isfinite(distance) && std::isfinite(forward) && distance > 18) {
         pad.stick_x = std::lround(80.0f * (-dx * std::cos(forward) + dz * std::sin(forward)) / distance);
         pad.stick_y = std::lround(80.0f * (dx * std::sin(forward) + dz * std::cos(forward)) / distance);
     }
+}
+
+// The actor of a model nearest a place, or 0. Which slot an actor gets depends on what else has
+// happened in the scene, so a game played from the start does not have them where CHAPTERS does.
+uint32_t test_actor(uint8_t* rdram, int model, float x, float z, float reach) {
+    uint32_t found = 0;
+    for (uint32_t slot = 1; slot < 26; ++slot) {
+        const uint32_t actor = 0x800CC2D0 + slot * 0x32C;
+        if (MEM_BU(4, kseg0(actor)) != model) continue;
+        const float distance = std::hypot(test_float(rdram, actor + 0x14) - x, test_float(rdram, actor + 0x1C) - z);
+        if (distance < reach) {
+            reach = distance;
+            found = actor;
+        }
+    }
+    return found;
 }
 
 // Aim and fire the slingshot using pad input only. The camera starts at
@@ -858,21 +1182,42 @@ void test_walk(uint8_t* rdram, uint32_t input, Port& pad) {
 void test_beetles(uint8_t* rdram, uint32_t input, Port& pad) {
     static const char* spec = std::getenv("CONKER_TEST_BEETLES_AT");
     static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
-    if (!start || input < start || input >= start + 850) return;
+    if (!start || input < start || input >= start + 2400) return;
     conker::resume::Position player;
     if (!conker::resume::current_position(rdram, &player) || !player.has_view || player.scene != 6) return;
     // Only steer while holding the slingshot. Model 68 also appears
     // elsewhere in Windy, so target just the four guarding this path.
     const uint32_t block = MEM_W(0, kseg0(0x800CC5EC));
-    if (block < 0x80000000 || block >= 0x80800000 - 0x78 || MEM_BU(0x78, kseg0(block)) != 2) return;
+    if (block < 0x80000000 || block >= 0x80800000 - 0x78) return;
+    // A beetle that reaches Conker knocks the slingshot out of his hands. Step back on the pad and take it again.
+    static uint32_t held = start;
+    if (MEM_BU(0x78, kseg0(block)) == 2) {
+        held = input;
+    } else {
+        const float dx = 1060 - player.x, dz = 62 - player.z;
+        const float distance = std::hypot(dx, dz), forward = player.camera_yaw * (3.14159265f / 180.0f);
+        if (input - held < 60 || distance > 400 || !test_actor(rdram, 68, -400, -600, 1500)) return;
+        if (distance > 12) {
+            pad.stick_x = std::lround(45.0f * (-dx * std::cos(forward) + dz * std::sin(forward)) / distance);
+            pad.stick_y = std::lround(45.0f * (dx * std::sin(forward) + dz * std::cos(forward)) / distance);
+        } else {
+            pad.stick_x = pad.stick_y = 0;
+            if (input % 60 < 4) pad.buttons |= conker::input::kB;
+        }
+        return;
+    }
     static constexpr float yaw[] = {-87, -80, -127, -110};
     static constexpr float pitch[] = {12, 17, 17, 16};
-    static constexpr int slot[] = {9, 11, 10, 12};
+    static constexpr float place[][2] = {{69, 13}, {-1262, 395}, {-363, -1107}, {-1765, -1062}};
     for (int i = 0; i < 4; ++i) {
-        const auto actor = kseg0(0x800CC2D0 + slot[i] * 0x32C);
-        if (MEM_BU(4, actor) != 68) continue;
-        float dx = std::remainder(player.camera_yaw - yaw[i], 360.0f);
-        float dy = pitch[i] - player.camera_pitch;
+        if (!test_actor(rdram, 68, place[i][0], place[i][1], 650)) continue;
+        // Small differences in footing matter on the long shots. After four misses aim around the target.
+        static unsigned attempts[4] = {};
+        static constexpr float around[][2] = {{0, 0}, {0, 1.5f}, {0, -1.5f}, {1.5f, 0}, {-1.5f, 0},
+                                              {0, 3}, {0, -3}, {1.5f, 2}, {-1.5f, 2}};
+        const auto& off = around[attempts[i] < 4 ? 0 : (attempts[i] - 3) % std::size(around)];
+        float dx = std::remainder(player.camera_yaw - yaw[i] - off[0], 360.0f);
+        float dy = pitch[i] + off[1] - player.camera_pitch;
         if (!std::isfinite(dx) || !std::isfinite(dy)) return;
         // Damp overshoot as the camera coasts after releasing the stick.
         static float prev_yaw = 0, prev_pitch = 0;
@@ -890,7 +1235,8 @@ void test_beetles(uint8_t* rdram, uint32_t input, Port& pad) {
         if (std::abs(dx) < 1.0f && std::abs(dy) < 1.2f && input - shot >= 49) {
             pad.buttons |= conker::input::kZ;
             shot = input;
-            std::printf("[conker] test beetle shot at slot %d at input %u\n", slot[i], input);
+            ++attempts[i];
+            std::printf("[conker] test beetle shot %d at input %u\n", i + 1, input);
         }
         return;
     }
@@ -1155,16 +1501,16 @@ bool test_buff(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
         return false;
     }
     auto actor = [](unsigned slot) { return kseg0(0x800CC2D0u + slot * 0x32C); };
-    if (scene != 1 || !test_story_playing(rdram) || steps >= 3600 ||
-        MEM_BU(4, actor(3)) != 69 || MEM_BU(4, actor(5)) != 12) {
+    const unsigned buff = test_slot(rdram, 69), frankie = test_slot(rdram, 12);
+    if (scene != 1 || !test_story_playing(rdram) || steps >= 3600 || !buff || !frankie) {
         std::fprintf(stderr, "[conker] test Buff You failed at frame %u after %u inputs\n", frame, steps);
         std::_Exit(1);
     }
     ++steps;
     conker::resume::Position player;
     if (!conker::resume::current_position(rdram, &player) || !player.has_view) return true;
-    const bool riding = MEM_BU(0x65, actor(0)) == 6;
-    const auto target = actor(riding ? 3 : 5);
+    const bool riding = MEM_BU(0x65, actor(0)) == frankie + 1;  // the slot he is linked to, counted from 1
+    const auto target = actor(riding ? buff : frankie);
     auto coord = [&](int offset) {
         uint32_t bits = MEM_W(offset, target);
         float v;
@@ -1194,21 +1540,23 @@ bool test_buff(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
 // Ride Frankie to each pipe, circle during the missile volleys and jump
 // at the exposed button as Haybot retreats. Only gameplay consumes steps.
 bool test_haybot(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
+    // The input to take over at, and the phases of the fight to play when that is not all three.
     static const char* spec = std::getenv("CONKER_TEST_HAYBOT_AT");
-    static const uint32_t start = spec ? std::strtoul(spec, nullptr, 10) : 0;
-    if (!start || input != start) return false;
-    static unsigned steps = 0, last = 0, phase = 0, jump = 0, hit = 0, retreat = 0;
+    static unsigned start = 0, phase = 0, end = 3;
+    static const bool set = spec && std::sscanf(spec, "%u,%u,%u", &start, &phase, &end) >= 1;
+    if (!set || !start || input != start) return false;
+    static unsigned steps = 0, last = 0, jump = 0, hit = 0, retreat = 0;
     // Each successful strike interrupts gameplay for a pair of scripts.
     // The runner verifies their identities, order and the victory event.
     if (last && frame > last + 1) ++phase;
     last = frame;
-    if (phase == 3) {
+    if (phase >= end) {
         std::printf("[conker] test Haybot finished after %u inputs\n", steps);
         return false;
     }
     auto actor = [](unsigned slot) { return kseg0(0x800CC2D0u + slot * 0x32C); };
-    if (steps >= 4800 || !test_story_playing(rdram) || MEM_W(0, kseg0(0x800BE9F0)) != 16 ||
-        MEM_BU(4, actor(7)) != 75 || MEM_BU(4, actor(8)) != 12) {
+    const unsigned haybot = test_slot(rdram, 75), frankie = test_slot(rdram, 12);
+    if (steps >= 4800 || !test_story_playing(rdram) || MEM_W(0, kseg0(0x800BE9F0)) != 16 || !haybot || !frankie) {
         std::fprintf(stderr, "[conker] test Haybot failed in phase %u at frame %u\n", phase, frame);
         std::_Exit(1);
     }
@@ -1221,19 +1569,19 @@ bool test_haybot(uint8_t* rdram, uint32_t input, uint32_t frame, Port& pad) {
         std::memcpy(&v, &bits, sizeof(v));
         return v;
     };
-    const bool riding = MEM_BU(0x65, actor(0)) == 9;
-    const int anim = MEM_HU(0x84, actor(7));
+    const bool riding = MEM_BU(0x65, actor(0)) == frankie + 1;
+    const int anim = MEM_HU(0x84, actor(haybot));
     constexpr float goal[][2] = {{1392, 1698}, {-2240, 340}, {798, -2044}};
     float x = goal[phase][0], z = goal[phase][1];
     // On the last pipe, wait for the robot to turn before closing in.
     retreat = anim == 8 ? retreat + 1 : 0;
     const bool chase = anim == 15 || (anim == 8 && (phase != 2 || retreat > 86));
     if (!riding) {
-        x = coord(8, 20);
-        z = coord(8, 28);
+        x = coord(frankie, 20);
+        z = coord(frankie, 28);
     } else if (chase) {
-        x = coord(7, 20);
-        z = coord(7, 28);
+        x = coord(haybot, 20);
+        z = coord(haybot, 28);
     } else if (anim == 5 || anim == 17 || anim == 9) {
         x = player.x - player.z * 0.3f;
         z = player.z + player.x * 0.3f;
@@ -1515,6 +1863,10 @@ void test_runtime_checks(uint8_t* rdram, recomp_context* ctx, uint32_t frame) {
 
 // At the start of func_1501905C, once a game frame before func_1501BBB8 reads the pads: the frame's
 // record.
+extern "C" void conker_frame_input_settled(uint8_t* rdram) { test_settled(rdram); }
+extern "C" void conker_frame_input_actors(uint8_t* rdram) { test_actors(rdram); }
+extern "C" void conker_frame_input_camera_depth(uint8_t* rdram, uint32_t view) { test_camera_depth(rdram, view); }
+
 extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     if (!t_game_thread) {
         t_game_thread = true;
@@ -1561,7 +1913,7 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     }
     // Online: this machine's input goes out for a later frame, and every port's for this one comes in.
     if (conker::net::active()) {
-#ifndef CONKER_RENDERER_RT64
+#if CONKER_SCRIPTED_INPUT && !defined(CONKER_RENDERER_RT64)
         // Feed port one before the delay and merge, just like a local controller.
         const auto& local = replay<true>();
         if (frame > 0 && frame <= local.size()) {
@@ -1601,6 +1953,16 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
         const bool available = input > 0 && input <= replayed.size();
         if (!waiting && available) {
             record = replayed[input - 1];
+            // Recorded skips keep the original frame clock. Allow route files
+            // on that clock too, without steering cutscenes or live recordings.
+            if (mode == Cutscenes::Trace && !continue_live) {
+                test_poses(rdram, input);
+                test_cuts(rdram, input);
+            }
+            if (mode == Cutscenes::Trace && !active && !continue_live) {
+                test_teleports(rdram, input);
+                test_walk(rdram, input, record.ports[0]);
+            }
             if (adjust) {
                 if (test_key(rdram, input, frame, record.ports[0]) ||
                     test_marvin(rdram, input, frame, record.ports[0]) ||

@@ -228,6 +228,13 @@ target_include_directories(ConkersBadFurDayRecompiled PRIVATE
     "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty/miniz"
 )
 target_link_libraries(ConkersBadFurDayRecompiled PRIVATE ConkerRecompiled librecomp ultramodern miniz)
+# Scripted input that a session sends as the player's own: CONKER_NET_TEST_INPUT (docs/diagnostics.md).
+# For tests only (tools/playthrough.py online), never a player's build. It changes nothing online play
+# compares, so such a build plays with an ordinary one.
+option(CONKER_SCRIPTED_INPUT "Test builds: take scripted input online" OFF)
+if(CONKER_SCRIPTED_INPUT)
+    target_compile_definitions(ConkersBadFurDayRecompiled PRIVATE CONKER_SCRIPTED_INPUT=1)
+endif()
 # The build a debug report names (src/enhancements/debug_menu): build_version.h, from git describe
 # on every build (tools/build_version.cmake).
 set(CONKER_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")

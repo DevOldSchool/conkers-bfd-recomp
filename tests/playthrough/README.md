@@ -10,10 +10,17 @@ From the repository root, with the normal patches and regenerated code
 [macOS](../../docs/building-macos.md)) and a US ROM available to the build,
 
 ```sh
-cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=null
+cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=null \
+    -DCONKER_RECOMPILED_OPT=-O2 -DCONKER_SCRIPTED_INPUT=ON
 cmake --build build/host
 python3 tools/playthrough.py all --jobs 3
 ```
+
+`-O2` for the game code takes a little longer to build and replays about 30%
+faster than the default, with the same result on every frame.
+`CONKER_SCRIPTED_INPUT` makes a test build, which the online matches need. A
+player's build has no built-in way to script input online, and everything
+offline runs on it too.
 
 The runner uses the same ROM lookup as [regress.py](../regress/README.md).
 Pass `--rom PATH` or set `CONKER_ROM` if the ROM is elsewhere. Use
@@ -23,7 +30,10 @@ controller, debug reports or second machine are needed.
 | Command after `python3 tools/playthrough.py` | What it runs |
 | --- | --- |
 | `all --list` | Print the walkthrough order and guide objectives without a ROM |
-| `quick` | Default sample of 24 checks |
+| `quick` | Default sample of 32 checks |
+| `game` | The whole story in order, New Game to the title after the credits, in 26 parts |
+| `whole-game` | The whole story in one unbroken run, New Game to the credits, with teleports to shorten the travel |
+| `whole-game --route long` | The same run with normal movement throughout and no teleports |
 | `hungover` | Select Scaredy Birdy once and play through Pan Handled and Gargoyle to Windy |
 | `hungover --route long --watch` | Watch the same route with normal movement and audio |
 | `hungover --route quick --cutscenes keep` | Shorten travel and play the full cutscenes |
@@ -46,11 +56,29 @@ controller, debug reports or second machine are needed.
 | `haybot-wars --route long --watch` | Ride Frankie, strike Haybot three times and reach the flood |
 | `frying-tonight --route long --watch` | Clear six live wires, collect the barn cash and return to the farmyard |
 | `slam-dunk --route long --watch` | Dunk in the bucket, collect the cash and open Poo Cabin in Windy |
-| `story` | Both routes and cutscene settings for all ten story routes, New Game through Scaredy Birdy and a separate ending through credits |
+| `bats-tower --route quick` | Play Mrs Catfish through Blast Doors with travel shortcuts |
+| `bats-tower --route long` | Play the same stretch with normal movement and recorded skips |
+| `pisstastic --route quick` | Defeat the fire imps and boiler, escape the bullfish and return to Windy |
+| `pisstastic --route long` | Play the same three sections using the recorded movement |
+| `sloprano --route quick` | Play all of Sloprano and climb The Bluff to Uga Buga |
+| `drunken-gits --route long` | Play Drunken Gits through Mugged with the recorded movement |
+| `raptor-food --route quick` | Feed the raptors, beat Buga and take shortcuts back to Windy |
+| `raptor-food --route long` | Play the same stretch with the recorded movement |
+| `poo-cabin --route quick` | Play Poo Cabin, Pruned, Yee Haa! and the sewers through Great Balls of Poo |
+| `clangs-lair --route quick` | Cross Clang's lair with the helmet and come out at Pisstastic |
+| `wasps-revenge --route long` | Clear the wasps' nest and return to Windy |
+| `mr-barrel --route quick` | Ride the barrel, meet Mr Death and reach the Count's mansion |
+| `count-batula --route quick` | Feed the Count until the zombies arrive |
+| `zombies --route long` | Collect the keys, leave the mansion and reach Power's Off |
+| `powers-off --route long` | Shut down the barrier, cross the beach and get through Casualty Dept. |
+| `casualty-dept --route long` | Hold the machine gun nest, rescue Rodent, bring down the tower and beat the Experiment |
+| `countdown --route long` | Beat the lasers and reach the beach |
+| `peace-at-last --route long` | Leave the beach, play the Heist and return to the title |
+| `story` | All supported story route variants, New Game through Scaredy Birdy and a separate ending through credits |
 | `local` | Two controllers in each of the seven MULTI modes |
 | `online` | Two real processes per mode using the network protocol over loopback |
 | `local-heist online-heist --keep` | Compare the two Heist runs and retain their logs |
-| `all` | All 128 checks, including both modes of each shortcut |
+| `all` | All 152 checks, including both modes of each shortcut |
 
 Headless tests run muted at 30 fps with fixed steps. Offline headless runs request 16x
 speed. Each online match takes about 150 seconds at normal speed.
@@ -59,6 +87,75 @@ Every process gets an empty working profile. The runner discards saves,
 memory dumps, keys and copied ROMs. It keeps a JSON result list and a Markdown
 summary in a new directory under `build/playthrough/` and returns a nonzero
 status on failure. Failed cases keep diagnostic logs there. Keep those private.
+
+## The whole game
+
+```sh
+python3 tools/playthrough.py game --jobs 3
+```
+
+`game` is the regression check to run after a change. It plays every section
+once, in story order, with the quick route wherever there is one. Each part
+after the opening starts from CHAPTERS in its own process, so they can run
+side by side and one failure does not hide the others.
+
+```sh
+python3 tools/playthrough.py whole-game
+python3 tools/playthrough.py whole-game --route long
+```
+
+`whole-game` plays the same story in one process, from New Game to the credits,
+with no save and no CHAPTERS. Cash, lives and finished events carry over from
+section to section. The long route walks everywhere. The quick route is 291
+teleports past walking and waiting, and takes 61% of the long one's inputs. It
+skips the opening film. Failed attempts are left out of both: the wasted drink
+and rock men in Rock Solid, the lost lava race, the first death as the bat and
+the first try at the canyon in It's War. Where a jump puts the enemies or props somewhere else,
+the section was played again to suit: the dung beetles, the cheese run, the
+Haybot fight, the poo balls, the cogs, the corn boss, the rock men in the club
+and the villagers Count Batula wants. Both die once on purpose, in the lava
+race, to cover Gregg's first visit. Neither route skips the final film:
+skipping it with L counts as a death, which leads back to the boss, or to a
+game over on the last life. What is left is mostly fights, rides and waits for
+the game itself. Both replay as fast as the machine allows, so give them a
+quiet one. `all` leaves both out. Run them before a release. A failure names
+the first room, event or 10-second waypoint that differs from the good run.
+
+Apart from the opening film, both routes visit the same rooms, finish the same
+story events and pick up the same cash, including the stacks at the top of The
+Bluff and on the Windy ledge.
+
+The two routes share one file, `whole-game.xz`, written and read by
+[whole_game.py](../../tools/whole_game.py). They are made from separate
+recordings, with some fights and walks played by a script. To make each
+recording's inputs fit in the longer run, the file also puts back what the game
+had when it was recorded: the random seed, clocks, blink timers, health, camera,
+sound position and Conker's movement, which corrects drifts of up to 80 units
+in his position. Only what the game does not already have right is stored, so
+the file fits the repository's 2 MB limit. It never sets an event, an item or
+cash. His health is the
+recording's in each section, so this run does not show that a player's would
+last. Cutscenes are skipped where the recording skipped them.
+
+The parts of `game` do not carry cash, lives and other state over, and
+CHAPTERS skips these walks:
+
+* Marvin to Mad Pitchfork, Mad Pitchfork to Sunny Days and Sunny Days to Barry + Co
+* Slam Dunk to Poo Cabin, and Bullfish's Revenge to Sloprano
+* The Bluff to Drunken Gits
+* across Windy to Wasps' Revenge and to Mr Barrel
+
+Most sections after Barn Boys are recordings. Their quick routes, the
+`-quick.pad` fixtures, are the long ones with some of the walking left out.
+Each teleport puts Conker further along the path he took, then the clock and
+random seed move on to match. Everything he does between them still happens.
+Every event and cutscene of the long route must still follow in the same order.
+
+`wasps-revenge`, `drunken-gits`, `zombies`, `powers-off`, `casualty-dept`,
+`countdown` and `peace-at-last` have only a long route. Every shortcut tried
+in them but `zombies`, which was not tried, changed a later fight or race, and
+the recorded inputs then missed. Shortening them needs steering that reacts to
+the game, as the Hungover and Barn Boys routes have.
 
 ## Continuous Hungover route
 
@@ -166,6 +263,97 @@ Run all twelve combinations with
 python3 tools/playthrough.py haybot-wars-quick haybot-wars-long \
     frying-tonight-quick frying-tonight-long slam-dunk-quick slam-dunk-long --jobs 2
 ```
+
+### Bats Tower
+
+Both routes select Mrs Catfish once. They check the introductions, Barry’s
+Mate and the cash separately, all three cog handoffs, the crank, dogfish,
+combination, Blast Doors and the handoff to Clang’s Lair. Quick uses
+teleports between interactions and one pan swing per cog. Use
+`--cutscenes keep` on quick to play the extended sequences.
+
+Long replays the original movement, including retries and timed L presses.
+Changing the timing changes the bat and cog encounters, so long currently
+supports only the recorded skips. The shared `bats-tower.pad` fixture stores
+one line per controller change with duration in frames, hexadecimal buttons
+and both stick pairs. No local recording directory or save is required.
+
+### Pisstastic through Bullfish’s Revenge
+
+Run both cases with `python3 tools/playthrough.py pisstastic-quick pisstastic-long --jobs 2`.
+Each selects Pisstastic once. The quick case uses nine travel shortcuts in the
+boiler room. Conker still slams all four switches, hits the boiler and rolls
+both balls. Long uses the original movement throughout. Both use the recorded
+skip timing because changing it alters the initial fire imp encounter.
+Full cutscenes are currently unsupported for these two cases.
+
+The shared `pisstastic.pad` ends on the return to Windy. Both tests check the
+inside-safe cash, bullfish escape and final reward before accepting that exit.
+Rebuild the executable for the quick case. Its teleport and steering files
+use absolute input frames during offline trace replay.
+
+`clangs-lair` plays the stretch between Blast Doors and Pisstastic, from the
+helmet across the dark water to Pisstastic's boiler room.
+
+### Poo Cabin and Sloprano
+
+`poo-cabin` starts at the cabin after Slam Dunk and ends at the way down to
+Bats Tower. `sloprano` plays the whole chapter, the fans and The Bluff, and
+ends on the way into Uga Buga.
+
+### Uga Buga
+
+`drunken-gits` selects Drunken Gits once and plays through Sacrifice, Phlegm,
+Worship, Rock Solid, Bomb Run and Mugged into the arena. It keeps the
+recording's missteps, including two lost lava races. The take also held a long start-menu pause. The test leaves most of it out and moves
+the game's clock and random seed on by the same amount, as if it had waited.
+The club's bouncers follow the music, so changing the length of that cut
+changes Rock Solid.
+
+`raptor-food` selects Raptor Food once and plays Buga the Knut and the way out
+of the volcano. Quick keeps the whole fight and uses five shortcuts for the
+walk back to Windy. Long uses the recorded movement throughout.
+
+These cases use the recorded skip timing, so full cutscenes are unsupported.
+
+### Spooky
+
+`wasps-revenge`, `mr-barrel`, `count-batula` and `zombies` each select their
+chapter once and play a take with its own movement and skip timing. They have
+no full-cutscene mode yet. `zombies` leaves out a
+start-menu pause the same way `drunken-gits` does.
+
+The mansion's camera follows the drawn picture, which the headless executable
+does not have. `zombies` therefore opens a muted 4:3 game window, as recorded,
+and uses `build/rt64` unless `--binary` names another executable. In widescreen
+more of the mansion is in view and the zombies act differently.
+
+```sh
+python3 tools/playthrough.py wasps-revenge mr-barrel count-batula --jobs 2
+python3 tools/playthrough.py zombies-long
+```
+
+These fixtures have three more columns, the mouse's motion (`-` while it is
+free) and controller 1's recorded control settings, since aiming uses both.
+
+### It's War
+
+`powers-off` selects Power's Off once and plays TNT, The Assault, Sole
+Survivor and Casualty Dept. It stops at the machine gun nest. The take's
+start-menu pause is left out. `casualty-dept` starts over at Casualty Dept.
+and plays the nest, Saving Private Rodent, Chemical Warfare, The Tower,
+Little Girl and The Experiment. It keeps the recording's game over in the
+tank section, after which it chooses The Tower from CHAPTERS and goes on.
+`countdown` starts at the lasers and ends on the beach. It leaves out the
+recording's two failed attempts by moving the clock and random seed on.
+
+### Heist
+
+`peace-at-last` selects Peace At Last! once and plays The Windmill's Dead,
+Enter The Vertex and The Vault, then the ending back to the title. The
+recorded skip timing also skips the start of the ending. The separate `ending` check watches it.
+
+### Continuing a recording
 
 To continue a trusted Mrs Bee recording
 in the same game session, use a fresh output directory.
@@ -345,12 +533,11 @@ Other route changes caused by a skip can fail the comparison. Check the
 original take before accepting a new route. A take stopped mid-script
 can still be replayed exactly. Use a complete take to switch timing.
 
-## CI and remaining release checks
+## Local only, and remaining release checks
 
-`python3 tests/playthrough/test_runner.py` runs without the ROM on pull
-requests. The protected ROM workflow runs the full suite on main and manual
-builds alongside the existing report-based cases. Only summary text enters
-the job summary. The workflow does not fetch private recordings.
+No CI workflow runs these tests. Run them on your own machine:
+`python3 tests/playthrough/test_runner.py` needs no ROM, and
+`python3 tools/playthrough.py all --jobs 3` needs the ROM and the headless build.
 
 Keep manual review for graphics, audio, feel, platform differences, real
 network conditions and unrecorded objectives. The isolated starts bypass

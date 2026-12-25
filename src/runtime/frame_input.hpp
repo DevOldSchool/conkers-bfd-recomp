@@ -130,6 +130,11 @@ void make_audio_frame(uint8_t* rdram, recomp_context* hook_ctx);
 // changing nothing, while the audio thread is not waiting at the top of its loop (the next frame
 // tries again).
 bool enter_fixed_step(uint8_t* rdram);
+// Offline story replays only: the samples the fixed step's model of the sound queue holds. With the
+// frames left before a short one (D_80040F84) it decides how long each audio frame is, and so when
+// sounds end.
+uint32_t queued_samples();
+void set_queued_samples(uint32_t samples);
 void leave_fixed_step();
 // The audio frames from Rare's audio thread to the game thread's model, carrying on where the thread
 // was (frame_audio.cpp); false while it is not at the top of its loop.

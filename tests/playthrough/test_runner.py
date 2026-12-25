@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import playthrough as runner
+import whole_game
 
 
 class PlanTests(unittest.TestCase):
@@ -24,11 +25,174 @@ class PlanTests(unittest.TestCase):
                     re.findall(r'\{"([^"]+)", "([^"]+)", (\d+), (0x[0-9A-F]+)\}', menu)]
         ordered = sorted(self.entries, key=lambda e: (e.column, e.row))
         self.assertEqual([(e.chapter.upper(), e.name, e.page, e.scene) for e in ordered], expected)
-        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 24)
-        self.assertEqual(len(runner.choose(self.entries, ["all"])), 128)
+        self.assertEqual(len(runner.choose(self.entries, ["quick"])), 32)
+        self.assertEqual(len(runner.choose(self.entries, ["all"])), 152)
+        self.assertEqual([name for name, _, _ in runner.choose(self.entries, ["whole-game"])],
+                         ["whole-game-quick", "whole-game-long"])
         self.assertEqual(len(runner.choose(self.entries, ["windy", "windy-mrs-bee"])), 8)
         with self.assertRaises(ValueError):
             runner.choose(self.entries, ["unknown"])
+
+    def test_online_needs_a_test_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            player, test = Path(tmp, "player"), Path(tmp, "test")
+            player.write_bytes(b"CONKER_FRAME_INPUT_REPLAY")
+            test.write_bytes(b"CONKER_FRAME_INPUT_REPLAY CONKER_NET_TEST_INPUT")
+            result = dict(name="", group="online", passed=True)
+            for binary, case, runs in ((player, "online-heist", False), (test, "online-heist", True),
+                                       (player, "local-heist", True)):
+                argv = ["playthrough.py", case, "--rom", str(player), "--binary", str(binary)]
+                with patch.object(sys, "argv", argv), patch.object(runner, "OUT", Path(tmp)), \
+                        patch.object(runner, "run_case", return_value=result) as run_case, \
+                        patch("sys.stderr"), patch("sys.stdout"):
+                    if runs:
+                        self.assertEqual(runner.main(), 0)
+                    else:
+                        self.assertRaises(SystemExit, runner.main)
+                self.assertEqual(run_case.called, runs)
+
+    def test_tower_segment_clips_both_ends(self):
+        held = runner.press(10, "B", 20)
+        self.assertEqual(runner.tower_segment([held], 15, 18, 5), [runner.press(5, "B", 4)])
+        self.assertEqual(held, runner.press(10, "B", 20))
+
+    def test_tower_travel_and_cog_swings(self):
+        source = runner.tower_inputs()
+        inputs, end, points, walk = runner.tower_quick(source)
+        self.assertLess(end, source[-1]["at"] + source[-1]["hold"] - 1)
+        self.assertEqual([p["buttons"] for p in inputs if 1737 <= p["at"] < 2867], ["A", "B", "B", "B"])
+        self.assertEqual(points, sorted(points))
+        self.assertTrue(all(a <= b < end for a, b, *_ in walk))
+        self.assertTrue(all(prev[1] < curr[0] for prev, curr in zip(walk, walk[1:])))
+        self.assertFalse(any(a <= t <= b for a, b, *_ in walk for t, *_ in points))
+
+    def test_pisstastic_routes(self):
+        cases = runner.choose(self.entries, ["pisstastic"])
+        self.assertEqual([name for name, _, _ in cases], ["pisstastic-quick-skip", "pisstastic-long-skip"])
+        source = runner.tower_inputs("pisstastic", 10208)
+        inputs, end, points, walk = runner.pisstastic_quick(source)
+        self.assertLess(end, 10208)
+        self.assertEqual(runner.script(inputs, 2193), runner.script(source, 2193))
+        self.assertEqual(len(points), 9)
+        self.assertTrue(all(scene == 10 for _, scene, *_ in points))
+        self.assertFalse(any(a <= t <= b for a, b, *_ in walk for t, *_ in points))
+        self.assertEqual(runner.script(runner.tower_segment(inputs, 5999, end, 1), end - 5998),
+                         runner.script(runner.tower_segment(source, 8085, 10208, 1), end - 5998))
+
+    def test_raptor_food_quick_keeps_the_fight(self):
+        cases = runner.choose(self.entries, ["raptor-food"])
+        self.assertEqual([name for name, _, _ in cases], ["raptor-food-quick-skip", "raptor-food-long-skip"])
+        source = runner.tower_inputs("raptor-food", 17313)
+        inputs, end, points, walk = runner.raptor_food_quick(source)
+        self.assertLess(end, 17313)
+        self.assertEqual(runner.script(inputs, 14754), runner.script(source, 14754))
+        self.assertTrue(all(at > 14754 for at, *_ in points))
+        self.assertTrue(all(prev[1] < curr[0] for prev, curr in zip(walk, walk[1:])))
+        self.assertFalse(any(a <= t <= b for a, b, *_ in walk for t, *_ in points))
+
+    def test_drunken_gits_leaves_out_only_the_pause(self):
+        (at, frames, seed), = runner.TAKES["drunken-gits"].pauses
+        paused = [p for p in runner.tower_inputs("drunken-gits", 45174) if p["at"] <= at < p["at"] + p["hold"]]
+        self.assertEqual([(p["buttons"], p["stick"], p["right"]) for p in paused], [("", [0, 0], [0, 0])])
+        args = SimpleNamespace(binary="game", rom="rom")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner.subprocess, "Popen") as start:
+            runner.launch(args, Path(tmp), "", 100, cutscenes="trace", pauses=[(at, frames, seed)])
+            path = Path(start.call_args.kwargs["env"]["CONKER_TEST_CUTS"])
+            self.assertEqual(path.read_text(), "20784 71116 2286220301\n")
+
+    def test_takes_load_whole(self):
+        for name, take in runner.TAKES.items():
+            names = {case for case, _, _ in runner.cases(self.entries)}
+            self.assertIn(name + "-long-skip", names)
+            self.assertEqual(name + "-quick-skip" in names, name not in runner.LONG_ONLY)
+            self.assertIn(take.entry, {e.key for e in self.entries})
+            self.assertEqual(sum(p["hold"] for p in runner.tower_inputs(name, take.end)), take.end)
+
+    def test_quick_takes_only_leave_out_time(self):
+        for name in set(runner.TAKES) - set(runner.LONG_ONLY):
+            with self.subTest(name=name):
+                inputs, end, points, cuts = runner.quick_take(name)
+                self.assertEqual(sum(p["hold"] for p in inputs), end)
+                # Each teleport leaves out the walk it replaces. Nothing else may be shortened but the
+                # pauses of the long route.
+                left_out = sum(int(frames) for _, frames, _ in cuts)
+                pauses = sum(frames for _, frames, _ in runner.TAKES[name].pauses)
+                self.assertLessEqual(left_out + end, runner.TAKES[name].end + pauses)
+                self.assertGreaterEqual(len(cuts), len(points))
+                self.assertTrue(all(int(a[0]) + 10 <= int(b[0]) for a, b in zip(points, points[1:])))
+
+    def test_game_plays_every_section_once_in_order(self):
+        names = [name for name, _, _ in runner.choose(self.entries, ["game"])]
+        self.assertEqual(names[0], "opening")
+        self.assertEqual([re.sub("-(quick|long)-skip$", "", name) for name in names[1:]], list(runner.GAME))
+        self.assertEqual(set(runner.STORY_ROUTES) - set(runner.GAME), {"mrs-bee"})  # dung-beetles plays on from it
+
+    def test_take_keeps_the_mouse_and_control_settings(self):
+        pad = "# header\n2 2000 0 0 0 0 5 -3 37\n1 0000 80 0 1 -2 - - 31\n"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner, "DATA", Path(tmp)):
+            (Path(tmp) / "take.pad").write_text(pad)
+            lines = runner.script(runner.tower_inputs("take", 3), 3).splitlines()
+        fields = [line.split() for line in lines if not line.startswith("#")]
+        self.assertEqual([(f[2], f[6]) for f in fields], [
+            ("37:2000,0,0,0,0", "m1:5,-3,0"), ("37:2000,0,0,0,0", "m1:5,-3,0"), ("31:0000,80,0,1,-2", "m0:0,0,0")])
+
+    def test_take_requires_its_cutscenes_events_and_finish(self):
+        route = runner.TAKES["zombies"]
+        log = [f"[conker] event {event} status 1 -> 3 (scene {scene}, frame {i})"
+               for i, (scene, event) in enumerate(route.events, 1300)]
+        cuts = [runner.Cutscene(i, i + 1, *cut, True) for i, cut in enumerate(route.cutscenes, 1300)]
+        rows = [["0", "2", "13", "1", *map(str, route.finish)]]
+        runner.check_take(route, "\n".join(log), rows, cuts, 1078)
+        with self.assertRaisesRegex(ValueError, "event 173"):
+            runner.check_take(route, "\n".join(log[:2] + log[3:]), rows, cuts, 1078)
+        with self.assertRaisesRegex(ValueError, "cutscene sequence"):
+            runner.check_take(route, "\n".join(log), rows, cuts[1:], 1078)
+        with self.assertRaisesRegex(ValueError, "wrong finish"):
+            runner.check_take(route, "\n".join(log), [["0", "2", "13", "1", "0", "0", "0"]], cuts, 1078)
+
+    def test_picture_routes_replace_only_the_headless_binary(self):
+        args = runner.visible(SimpleNamespace(binary=Path("custom"), rom="rom"))
+        self.assertEqual(args.binary, Path("custom"))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner.subprocess, "Popen") as start:
+            runner.launch(args, Path(tmp), "", 100)
+        env = start.call_args.kwargs["env"]
+        self.assertEqual((env["CONKER_DISPLAY"], env["CONKER_TEST_ASPECT"], env["CONKER_AUDIO"]),
+                         ("windowed", "292:216", "0"))
+        with patch.object(Path, "exists", return_value=False), self.assertRaisesRegex(ValueError, "RT64"):
+            runner.visible(SimpleNamespace(binary=runner.regress.DEFAULT_BINARY))
+
+    def test_uga_buga_events_must_finish_in_order(self):
+        events = [(20, 113), (20, 114), (20, 115), (55, 116), (6, 14)]
+        log = [f"[conker] event {event} status 1 -> 3 (scene {scene}, frame {i})"
+               for i, (scene, event) in enumerate(events, 300)]
+        scripts = [(20, s) for s in (1, 17, 16, 10, 7, 19, 15, 12, 5, 6, 5, 6, 5, 5, 5, 5, 5, 6, 21, 25)]
+        cuts = [runner.Cutscene(i, i + 1, scene, script, True)
+                for i, (scene, script) in enumerate(scripts + [(55, 4), (6, 34)], 250)]
+        rows = [["0", "2", "6", "1", "-3762", "-1892", "-2805"]]
+        runner.check_buga("\n".join(log), rows, cuts, 238)
+        with self.assertRaisesRegex(ValueError, "event 114"):
+            runner.check_buga("\n".join(log[:1] + log[2:]), rows, cuts, 238)
+        with self.assertRaisesRegex(ValueError, "sequence"):
+            runner.check_buga("\n".join(log), rows, cuts[1:], 238)
+        with self.assertRaisesRegex(ValueError, "Windy entrance"):
+            runner.check_buga("\n".join(log), [["0", "2", "6", "1", "0", "0", "0"]], cuts, 238)
+
+    def test_bullfish_requires_the_reward_and_first_windy_frame(self):
+        events = [(10, 134), (10, 135), (10, 136), (18, 79), (7, 72), (7, 73), (7, 74)]
+        log = [f"[conker] event {event} status 1 -> 3 (scene {scene}, frame {i})"
+               for i, (scene, event) in enumerate(events, 300)]
+        scripts = [(10, s) for s in (2, 3, 4, 8, 11, 8, 8, 10, 5, 12)]
+        scripts += [(18, 3)] + [(7, s) for s in (18, 10, 15, 3, 3, 11, 16)]
+        cuts = [runner.Cutscene(i, i + 1, scene, script, script not in (8, 12, 18))
+                for i, (scene, script) in enumerate(scripts, 250)]
+        rows = [["0", "2", "7"]] * 310 + [["0", "2", "6", "1", "-4506", "-2037", "5332"]]
+        runner.check_bullfish("\n".join(log), rows, cuts)
+        with self.assertRaisesRegex(ValueError, "event 74"):
+            runner.check_bullfish("\n".join(log[:-1]), rows, cuts)
+        with self.assertRaisesRegex(ValueError, "first Windy"):
+            runner.check_bullfish("\n".join(log), rows + rows[-1:], cuts)
+        with self.assertRaisesRegex(ValueError, "sequence"):
+            runner.check_bullfish("\n".join(log), rows, cuts[:-1])
 
     def test_pan_handled_interactions(self):
         table = 0x80100000
@@ -308,7 +472,7 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(play.call_args.kwargs["beetles_at"])
 
     def test_beetles_require_shots_unlock_and_farmyard(self):
-        shots = [f"test beetle shot at slot {n} at input 80" for n in (9, 10, 11, 12)]
+        shots = [f"test beetle shot {n} at input 80" for n in (1, 2, 3, 4)]
         lines = shots + ["[conker] event 22 status 1 -> 3 (scene 6, frame 90)",
                          "[conker] event 45 status 0 -> 1 (scene 12, frame 100)"]
         rows = [["0", "0", "0C", "1", "717", "-480", "-5909"]]
@@ -562,6 +726,120 @@ class CutsceneTests(unittest.TestCase):
             self.assertIn(route + "-keep", names("all"))
         self.assertIn("opening", names("all"))
         self.assertIn("hungover-scaredy-birdy", names("quick"))
+
+
+class WholeGameTests(unittest.TestCase):
+    # Six frames, of which 2, 3 and 5 carry state. The seeds are 0, 2 and 1 draws apart, then unrelated.
+    SEED = 6353789578
+    ROWS = ["37:0000,0,0,0,0", "37:8000,0,0,0,0", "37:8000,0,0,0,0", "37:0000,0,80,0,0", "37:0000,0,80,0,0",
+            "37:0000,0,0,0,0"]
+    WORDS = " ".join(["4294967295", *map(str, range(30)), "c0b27f3d", "0", "e0088df"])
+    SHORT = " ".join(map(str, range(31)))
+
+    def table(self):
+        later = whole_game.draw(whole_game.draw(self.SEED))
+        cuts = [(2, 7, str(self.SEED), self.SHORT), (3, 0xFFFFFFFE, str(later), self.WORDS),
+                (5, 0, "816101307/816101307", self.WORDS)]
+        return whole_game.Route(list(self.ROWS), cuts)
+
+    def pack(self, routes):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "game.xz"
+        whole_game.save(path, self.table(), routes)
+        return path
+
+    def test_route_unpacks_as_it_was(self):
+        teleport = [4, 6, "10", "511", "-2856", "0", "355.7", "0.2"]
+        path = self.pack({"quick": ([[1, 6]], [teleport], {"scenes": [[1, 37]]})})
+        route = whole_game.load("quick", path)
+        self.assertEqual((route.rows, route.cuts), (self.ROWS, self.table().cuts))
+        self.assertEqual((route.teleports, route.checks), ([tuple(teleport)], {"scenes": [[1, 37]]}))
+
+    def test_words_the_game_has_right_are_left_out(self):
+        table = self.table()
+        table.cuts[1] = (3, 1, self.SEED, " ".join(["5", *["-"] * 31, "c0b27f3d", "-", "7"]))
+        table.cuts = [(frame, step, str(seed), words) for frame, step, seed, words in table.cuts]
+        with tempfile.TemporaryDirectory() as tmp:
+            whole_game.save(Path(tmp) / "game.xz", table, {"quick": ([[1, 6]], [], {})})
+            self.assertEqual(whole_game.load("quick", Path(tmp) / "game.xz").cuts, table.cuts)
+
+    def test_ranges_keep_the_recordings_clock(self):
+        # Frame 5 was played with the clock 5 ahead. As frame 3 of another route it needs 7 to match.
+        route = whole_game.load("long", self.pack({"long": ([[1, 2], [5, 6]], [], {})}))
+        self.assertEqual(route.rows, self.ROWS[:2] + self.ROWS[4:])
+        self.assertEqual([(cut[0], cut[1]) for cut in route.cuts], [(2, 7), (3, 0)])
+        self.assertEqual(3 + 7, 5 + 5)
+
+    def test_rejects_state_it_cannot_store(self):
+        table = self.table()
+        table.cuts[0] = (2, 7, "1", "007")
+        with self.assertRaisesRegex(ValueError, "cannot store the state at frame 2"):
+            whole_game.save(Path("unused"), table, {})
+
+    def test_check_finds_lost_progress(self):
+        good = {"scenes": [[1, 37], [90, 41]], "completed": [[50, 41, 0], [80, 41, 1]],
+                "positions": [[300, 0, 0, 0], [600, 100, 0, 0]]}
+        whole_game.check(good, dict(good, scenes=[[1, 37], [91, 41]], positions=[[300, 0, 0, 5], [600, 60, 0, 0]]))
+        for name, got, error in [
+            ("scenes", good["scenes"][:1], "scenes changed"),
+            ("completed", good["completed"][::-1], "completed changed"),
+            ("completed", good["completed"] + [[95, 41, 2]], "completed changed"),
+            ("positions", [[300, 0, 0, 0], [600, 200, 0, 0]], "left the path"),
+            ("positions", good["positions"][:1], "left the path"),
+        ]:
+            with self.subTest(name=name, got=got), self.assertRaisesRegex(ValueError, error):
+                whole_game.check(good, dict(good, **{name: got}))
+
+    def test_routes_run_from_new_game_to_the_credits(self):
+        routes = whole_game.contents()
+        self.assertEqual(set(routes), {"quick", "long"})
+        self.assertEqual(routes["long"]["teleports"], [])
+        for name, route in routes.items():
+            scenes = [scene for _, scene in route["checks"]["scenes"]]
+            with self.subTest(route=name):
+                # The title once at the start and once after the credits (33), never for CHAPTERS.
+                self.assertEqual(scenes[:3], [37, 33, 29])
+                self.assertEqual(scenes[-3:], [24, 29, 33])
+                done = {event for _, _, event in route["checks"]["completed"]}
+                # Mr Barrel paid, the ride out of the mansion, the vault, and the final boss.
+                self.assertLessEqual({39, 173, 178, 180, 181, 182}, done)
+                # The cash at the top of The Bluff and on the Windy ledge.
+                self.assertLessEqual({127, 18}, done)
+        # The quick route must stay worth having.
+        inputs = {name: sum(last - first + 1 for first, last in route["ranges"]) for name, route in routes.items()}
+        self.assertLess(inputs["quick"], inputs["long"] * 0.8)
+
+    def test_launch_starts_without_a_save(self):
+        route = whole_game.load("quick", self.pack({"quick": ([[1, 6]], [], {})}))
+        args = SimpleNamespace(binary="game", rom="rom")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(whole_game, "load", return_value=route), \
+                patch.object(runner.subprocess, "Popen") as start, \
+                patch.object(runner, "finish", side_effect=ValueError("stop")):
+            start.return_value.poll.return_value = 0
+            with self.assertRaisesRegex(ValueError, "stop"):
+                runner.play_whole_game(args, Path(tmp), "quick")
+            env = start.call_args.kwargs["env"]
+            self.assertEqual((env["CONKER_TEST_DEPTH"], env["CONKER_TEST_EXIT_AT"]), ("clear", "6"))
+            self.assertEqual(list((Path(tmp) / "conker-recomp-data/saves").iterdir()), [])
+            self.assertFalse((Path(tmp) / "cuts.log").exists())
+            self.assertEqual((Path(tmp) / "pad.log").read_text().splitlines()[-1], f"6 12 {self.ROWS[-1]}")
+            # The game reads nothing from a line without the clock's column.
+            other = runner.script([], 1).splitlines()[-1]
+            self.assertEqual(len(f"6 12 {self.ROWS[-1]}".split()), len(other.split()) - 7)
+
+    def test_a_game_over_is_not_the_ending(self):
+        route = whole_game.load("quick", self.pack({"quick": ([[1, 6]], [], {})}))
+        args = SimpleNamespace(binary="game", rom="rom")
+        log = "replaying 6 frames of input\n[conker] test cutscene begin at frame 5 scene 24 script {}\n"
+        for script, reason in ((16, "final film"), (19, "checked")):
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(whole_game, "load", return_value=route), patch.object(runner, "running"), \
+                    patch.object(runner, "finish", return_value=(log.format(script), [], [])), \
+                    patch.object(runner, "trace"), \
+                    patch.object(whole_game, "check", side_effect=ValueError("checked")), \
+                    self.assertRaisesRegex(ValueError, reason):
+                runner.play_whole_game(args, Path(tmp), "quick")
 
 
 class PeerTests(unittest.TestCase):

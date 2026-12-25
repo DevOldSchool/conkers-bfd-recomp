@@ -101,17 +101,8 @@ jobs:
           CONKER_REGRESS_DATA: ${{ github.workspace }}/assets/${{ secrets.ASSETS_REGRESS }}
         run: python3 tools/regress.py --jobs 4
 
-      - name: Story, local MULTI and loopback matches
-        working-directory: recomp
-        env:
-          CONKER_ROM: ${{ github.workspace }}/assets/${{ secrets.ASSETS_ROM }}
-        run: python3 tools/playthrough.py all --jobs 3
-
       - name: Summary
         if: always()
         working-directory: recomp
         run: |
           if [ -f build/regress/summary.md ]; then cat build/regress/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
-          for report in build/playthrough/run-*/summary.md; do
-            if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
-          done

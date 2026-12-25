@@ -234,7 +234,29 @@ recompiled functions that called it.
   `CONKER_TEST_EXIT_AT` then count gameplay inputs while the frame log still
   counts every game frame. Offline quick routes can supply
   `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
-  per line. Each placement must be in the current scene during play.
+  per line, and optionally the yaw, facing and camera yaw to arrive with. Each
+  placement must be in the current scene during play.
+  While Conker rides Frankie, Frankie moves with him.
+  `CONKER_TEST_CUTS` leaves frames out of a recording, or brings a game in step
+  with one so its recorded input fits. A line holds the first input after the
+  cut, the frames left out and the 64-bit random seed by then. The game's clock
+  and that seed move on. The seed is set after the music has drawn its random
+  numbers for the frame. A second seed after a slash is for the actors. After
+  them can follow the five frame counters and the 26 blink timers, then
+  Conker's health, the camera's words, his movement (speed, turn, stride and
+  state), how far his animation is, the sound queue and voice timers, and the
+  actions he has learned, in the order `CONKER_TEST_POSES` writes them. A dash
+  leaves a word as the game has it. That
+  variable names a file to write each input's scene, position, yaw, facing,
+  camera yaw, seed and those words to during a replay. Everything after
+  the health is ignored where he is more than 80 units from the recording. A story
+  replay is not placed by this: what the actors do depends on how long a room
+  has been loaded, and some wait for a voice clip to end, so both must line up
+  too. To join two recordings, enter the room and wait until as many inputs
+  have passed since it loaded as in the recording.
+  `CONKER_TEST_DEPTH=clear` gives the camera's wall test an empty depth buffer,
+  as it depends on the renderer otherwise. Use it wherever a replay must
+  match between a build with a window and one without.
   Walking sections in Hungover, Windy and Barn Boys use `CONKER_TEST_WALK`
   with inclusive first and last gameplay inputs and target x and z per line.
   This steers the stick toward each target. `CONKER_TEST_KEY_AT` holds the
@@ -259,8 +281,9 @@ recompiled functions that called it.
   The runner checks the number of mounted attacks and resumes the replay
   after the transition to Haybot Wars.
   `CONKER_TEST_HAYBOT_AT` holds the cursor for up to 4,800 gameplay
-  inputs during the three mounted attacks. The runner checks each hit
-  sequence and the transition into the flood.
+  inputs during the three mounted attacks. After the input can follow
+  the first phase to play and the phase to stop before, to fight it in parts.
+  The runner checks each hit sequence and the transition into the flood.
   `CONKER_TEST_WIRES_AT` takes two comma-separated equip inputs for the
   lower and upper slingshot pads. The runner checks the shots and compares
   the six wire actors before and after the climb.
@@ -416,9 +439,10 @@ guards hold.
   online hashing on the game thread, and the game's frame to frame, each as
   a count, an average and the longest. For finding what holds a slower
   machine under 30 fps; the printing itself is one burst a second.
-* `CONKER_NET_TEST_INPUT=<file>` (headless build only) takes controller one
-  and its mouse from a frame input log as this machine's local input **before**
-  network delay and merging. It ignores header settings and other ports.
+* `CONKER_NET_TEST_INPUT=<file>` (headless test build only, made with
+  `-DCONKER_SCRIPTED_INPUT=ON`; it is not in a player's build) takes controller
+  one and its mouse from a frame input log as this machine's local input
+  **before** network delay and merging. It ignores header settings and other ports.
   After the file ends the machine samples its own input again. Ordinary
   `CONKER_FRAME_INPUT_REPLAY` remains offline only. See
   [the playthrough tests](../tests/playthrough/README.md) for the loopback runner.
