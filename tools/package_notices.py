@@ -139,7 +139,7 @@ COMPONENTS = [
               ("@deps/libnatpmp-src/LICENSE",)),
     Component("Monocypher", "https://monocypher.org", "BSD-2-Clause or CC0-1.0",
               ("@deps/monocypher-src/LICENCE.md",)),
-    Component("Super-xBR (the sharper text and menus are a port of it)", "https://github.com/libretro/glsl-shaders",
+    Component("Super-xBR (the sharper menus are a port of it)", "https://github.com/libretro/glsl-shaders",
               "MIT", text="Copyright (c) 2015 Hyllian\n\n" + MIT),
     Component("SDL 2 (sdl2-compat on macOS, where it is in the app)", "https://www.libsdl.org", "Zlib",
               text=SDL_COPYRIGHT + "\n\n" + ZLIB, platforms=("macos", "linux")),
