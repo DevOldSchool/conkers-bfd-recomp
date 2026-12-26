@@ -73,7 +73,7 @@ jobs:
 
       - name: Validate RecompLauncher profile
         run: |
-          curl -fsSL --retry 3 https://raw.githubusercontent.com/elripalda/RecompLauncher/c40d8b92e564def884f0dfed844cb46809434935/docs/recomplauncher.schema.json -o "$RUNNER_TEMP/launcher-schema.json"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/elripalda/RecompLauncher/64fb72f9b0d10bab85b0ff6c3fa55eab6c1b399d/docs/recomplauncher.schema.json -o "$RUNNER_TEMP/launcher-schema.json"
           python3 -m venv "$RUNNER_TEMP/launcher-check"
           "$RUNNER_TEMP/launcher-check/bin/pip" install jsonschema==4.23.0
           "$RUNNER_TEMP/launcher-check/bin/python" - "$RUNNER_TEMP/launcher-schema.json" <<'PYTHON'

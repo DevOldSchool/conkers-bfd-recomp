@@ -50,7 +50,8 @@
     ],
     "args": [
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "saves": [
     "{data}/conker-recomp-data/saves/conker_us.bin",
