@@ -1,5 +1,6 @@
 // Exercise the actual hooks with a small RDRAM image and no running game.
 #include "enhancements/frame_rate/frame_rate.cpp"
+#include <array>
 #include <cassert>
 
 static bool online;
@@ -73,6 +74,36 @@ int main() {
         gpr result = 1;
         conker_60fps_script_turn(rdram, script, store, &result);
         assert(result == 1);
+    }
+
+    // Heist's waits counted by frames last as long at either rate.
+    MEM_H(0, script) = 0x1000 | 183;
+    for (auto [next, variable, wait] : {std::array{0x3A02, 0x1FA0, 60}, std::array{0x0AC4, 0x23B0, 32}}) {
+        const gpr after = script + next;
+        MEM_H(-8, after) = 0x2602;
+        MEM_H(-6, after) = variable;
+        MEM_H(-4, after) = variable;
+        MEM_H(-2, after) = 1;
+        for (bool sixty : {false, true}) {
+            settings().sixty = sixty;
+            MEM_W(0, kseg0(kFrameTicks)) = sixty ? 1 : 2;
+            int left = wait;
+            int frames = 0;
+            for (; left > 0; ++frames) {
+                MEM_B(0, kseg0(kHalfSteps)) = sixty ? frames & 1 : 1;
+                gpr result = left - 1;
+                conker_60fps_script_turn(rdram, script, after, &result);
+                left = static_cast<int>(result);
+            }
+            assert(frames == (sixty ? 2 * wait : wait));
+        }
+        // The same subtraction in another script is left alone.
+        MEM_B(0, kseg0(kHalfSteps)) = 0;
+        MEM_H(0, script) = 0x1000 | 184;
+        gpr result = 5;
+        conker_60fps_script_turn(rdram, script, after, &result);
+        assert(result == 5);
+        MEM_H(0, script) = 0x1000 | 183;
     }
 
     // Restore the slot between the paired samples. A 30 fps draw must

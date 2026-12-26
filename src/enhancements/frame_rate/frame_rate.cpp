@@ -479,7 +479,7 @@ extern "C" int conker_60fps_script_miss(uint8_t* rdram, gpr args, gpr script, gp
 // side's waits. The countdowns only move on every second frame at 60 fps, which was always the same
 // side's turn: a canister stayed away until a late frame swapped the turns, and half of the bots'
 // waits stood still while the others' ran at double speed. Change turns on the 30 Hz steps only, so
-// each side gets both halves of a step. Called after the subtraction, with its result.
+// each side gets both halves of a step.
 struct ScriptTurn {
     uint16_t task;      // the script's task number, the low ten bits of its first halfword
     uint16_t store;     // offset of the instruction after the subtraction, "turn = result"
@@ -492,6 +492,19 @@ constexpr ScriptTurn kScriptTurns[] = {
     {189, 0x07B8, 0x1ED8}, {190, 0x0C26, 0x1ED8},                        // bots
 };
 
+// Heist's script counts two waits by frames, "wait = wait - 1", so they lasted half as long at 60 fps.
+// Count them on the 30 Hz steps only.
+struct ScriptCountdown {
+    uint16_t task;
+    uint16_t next;      // offset of the instruction after the subtraction
+    uint16_t variable;  // the wait
+};
+constexpr ScriptCountdown kScriptCountdowns[] = {
+    {183, 0x3A02, 0x1FA0}, // 60: before the loose money bag may turn away from a player again
+    {183, 0x0AC4, 0x23B0}, // 32: used by the bots of a team
+};
+
+// Called after the script interpreter's subtraction, with its result.
 extern "C" void conker_60fps_script_turn(uint8_t* rdram, gpr script, gpr cursor, gpr* result) {
     if (conker::frame_rate::thirty_hz_step(rdram)) {
         return;
@@ -501,6 +514,14 @@ extern "C" void conker_60fps_script_turn(uint8_t* rdram, gpr script, gpr cursor,
         if (turn.task == task && cursor - script == turn.store && MEM_HU(0, cursor) == 0x200E &&
             MEM_HU(2, cursor) == turn.variable && !conker::test_off("60fps_script_turns")) {
             *result = static_cast<gpr>(1 - static_cast<int32_t>(*result)); // the turn as it was
+            return;
+        }
+    }
+    for (const ScriptCountdown& wait : kScriptCountdowns) {
+        if (wait.task == task && cursor - script == wait.next && MEM_HU(-8, cursor) == 0x2602 &&
+            MEM_HU(-6, cursor) == wait.variable && MEM_HU(-4, cursor) == wait.variable &&
+            MEM_HU(-2, cursor) == 1 && !conker::test_off("60fps_script_countdowns")) {
+            *result = static_cast<gpr>(static_cast<int32_t>(*result) + 1); // the wait as it was
             return;
         }
     }
