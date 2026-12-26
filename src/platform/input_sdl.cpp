@@ -49,6 +49,7 @@
 // The virtual pad can rumble and logs each change, logs each haptic effect (or, with
 // CONKER_HAPTICS_MOTORS=1, the motor strengths it plays as), and has adaptive triggers, logging
 // each effect sent to them; each line names the virtual pad, and its port when they differ.
+#include "runtime/frame_input.hpp"
 #include "platform/input.hpp"
 #include "platform/input_sdl.hpp"
 
@@ -986,8 +987,15 @@ void attach_virtual_pad() {
 }
 
 // Takes effect when SDL next updates joysticks, i.e. on the next event pump.
+// With CONKER_VIRTUAL_PAD_FRAMES=1 the scripts count the game's frames, not VIs: a press then lasts
+// through a stall of the game (its renderer remaking the frame buffers, say), which in VIs could begin
+// and end without the game reading the pad once.
 void drive_virtual_pad() {
-    const uint64_t now = conker::current_vi();
+    static const bool in_frames = [] {
+        const char* value = std::getenv("CONKER_VIRTUAL_PAD_FRAMES");
+        return value != nullptr && value[0] == '1';
+    }();
+    const uint64_t now = in_frames ? conker::frame_input::current().frame : conker::current_vi();
     for (VirtualPad& pad : g_virtual_pads) {
         for (PlugStep& plug : pad.plugs) {
             if (plug.done || now < plug.vi) {

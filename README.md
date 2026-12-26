@@ -240,7 +240,7 @@ says how to turn it off. The details, and every setting, are in
 
 | Enhancement | What it does | Off |
 | --- | --- | --- |
-| [Display options](docs/enhancements.md#display-options) | Volume in the OPTIONS menu, and a GRAPHICS page there: window, borderless or full screen, widescreen, resolution, anti-aliasing or supersampling, sharp or original text, sharp distance, texture packs, HD mipmaps with anisotropic filtering, and the frame rate | `CONKER_DISPLAY_OPTIONS=0` hides the rows |
+| [Display options](docs/enhancements.md#display-options) | Volume in the OPTIONS menu, and a GRAPHICS page there: window, borderless or full screen, widescreen, resolution, anti-aliasing or supersampling, sharp or original text, sharp distance (with anisotropic filtering of texture packs), texture packs on or off, and the frame rate | `CONKER_DISPLAY_OPTIONS=0` hides the rows |
 | [Skip to the title menu](docs/enhancements.md#skip-to-the-title-menu) | L skips the boot logos, the intro and the title scene's opening | `CONKER_SKIP_INTRO=0` |
 | [Skip any cutscene](docs/enhancements.md#skip-any-cutscene) | L skips every cutscene, the first time too | `CONKER_SKIP_CUTSCENES=0` |
 | [SAVE and LOAD in the pause menu](docs/enhancements.md#save-and-load-in-the-pause-menu) | Save where Conker stands and load back to that spot, with a snapshot of every save | `CONKER_PAUSE_SAVE=0` |
@@ -255,11 +255,11 @@ says how to turn it off. The details, and every setting, are in
 | [Adaptive triggers](docs/enhancements.md#adaptive-triggers) | A DualSense's triggers push back harder the further Z sends Conker's pee, pull heavy at the mounted gun and resist for each gun in hand | `CONKER_ADAPTIVE_TRIGGERS=0` |
 | [Consistent controls](docs/enhancements.md#consistent-controls) | The same controls across the game, as modern pads have them: the left stick moves, the right stick (or the mouse) turns the view or aims, everywhere, and up is up when looking, aiming, swimming and flying. The CONTROLS page inverts each, and turns off aiming more slowly through a zoomed sight (SLOW ZOOM AIM) | `CONKER_CONSISTENT_CONTROLS=0` |
 | [Your pad's buttons](docs/enhancements.md#your-pads-buttons) | The game's N64 button pictures (menus, tutorial bubbles, B pads) drawn as an Xbox or PlayStation pad's, as keys with the keyboard and mouse alone, or redrawn sharper | `CONKER_PAD_ICONS=0`; the debug menu can switch it |
-| [Sharper text](docs/enhancements.md#sharper-text) | The font enlarged with Super-xBR from your ROM | `CONKER_SHARP_FONT=0` |
-| [Sharper menus](docs/enhancements.md#sharper-menus) | The menus' signs and headings, and the speech bubbles, enlarged the same way | `CONKER_SHARP_MENUS=0` |
+| [Sharper text](docs/enhancements.md#sharper-text) | The font redrawn with solid, clean edges from your ROM | `CONKER_SHARP_FONT=0` |
+| [Sharper menus](docs/enhancements.md#sharper-menus) | The menus' signs and headings, and the speech bubbles, enlarged with Super-xBR from your ROM | `CONKER_SHARP_MENUS=0` |
 | [Texture packs](docs/enhancements.md#texture-packs) | RT64 replacement packs from `conker-recomp-data/texture_packs` | `CONKER_TEXTURE_PACKS=0` |
 | [60 fps](docs/enhancements.md#60-fps) | Starts a frame on every retrace instead of every second one | Off by default; FRAME RATE on the GRAPHICS page, or `CONKER_60FPS=1` |
-| [Smooth motion](docs/enhancements.md#smooth-motion) | Pictures drawn between the game's frames, up to the display's refresh rate (120 Hz and more) | Off by default; FRAME RATE on the GRAPHICS page (60 FPS SMOOTH), or `CONKER_SMOOTH=1` |
+| [Frame interpolation](docs/enhancements.md#frame-interpolation) | Pictures drawn between the game's frames, up to the display's refresh rate (120 Hz and more) | Off by default; FRAME INTERPOLATION on the GRAPHICS page, or `CONKER_SMOOTH=1` |
 
 ## Documentation
 
@@ -316,7 +316,7 @@ license:
   versions.
 * The patches in `tools/patches` change those projects, and each is under
   the license of the project it patches.
-* The sharper text and menus use Hyllian's Super-xBR (MIT).
+* The sharper menus use Hyllian's Super-xBR (MIT).
 
 Every packaged build carries these licenses, with the notices of the libraries
 compiled into it and a SOURCE.txt naming the exact commit it was built from

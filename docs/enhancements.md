@@ -8,8 +8,8 @@ off for a run. The summary is in the [README](../README.md#enhancements).
 
 The OPTIONS page of the title menu has volume, controls and GRAPHICS rows
 under the sound setting. GRAPHICS (A, or left or right) opens a page of nine
-rows, from WINDOWED to FRAME RATE, drawn the same way in the order below; B
-goes back to OPTIONS.
+rows, from WINDOWED to FRAME INTERPOLATION, drawn the same way in the order
+below; B goes back to OPTIONS.
 
 * VOLUME, from OFF to 100% in steps of 10%, stopping at either end. It turns
   down what the game plays (the sound effects, music and speech together),
@@ -83,7 +83,7 @@ goes back to OPTIONS.
   as well, and averages each 2x2 block down to the chosen size, which
   smooths every edge, and shimmering texture detail too, far more. It costs
   about four times the GPU work: in a 1920x1080 window on an M1 Pro at 60
-  FPS SMOOTH, 104 pictures a second were shown instead of 115 and input
+  fps with frame interpolation, 104 pictures a second were shown instead of 115 and input
   took about 12 ms longer to show; three times the resolution was too much
   (47 game frames a second). RT64 lined a downsampled picture up for its
   native size, which moved a supersampled one up to a few pixels to the left
@@ -112,26 +112,13 @@ goes back to OPTIONS.
   sharper text, menus and button pictures stay either way. Each switch loads
   the packs again, so a big pack takes a moment. Saved in display.cfg as
   `texture_packs=`; the debug menu's DEBUG VIEW PACKS row is the same switch.
-* **ANISOTROPIC FILTERING ON** (the default) or **ANISOTROPIC FILTERING OFF**. Use left or
-  right to switch, or press **F6** during play to compare the same view.
-  A custom binding for F6 takes priority. The game saves the choice as
-  `hd_mipmaps` in `display.cfg`.
-
-  RT64 builds half-size and quarter-size copies of eligible PNGs in memory.
-  When a world texture at least 4× the original in both dimensions shrinks
-  on screen, anisotropic filtering helps reduce shimmer while keeping
-  angled surfaces sharp. Close-ups, 2D rectangles, tiles needing custom
-  addressing and DDS packs keep their usual sampling. SHARP DISTANCE is
-  independent.
-
-  If you start with this setting off, turning it on reloads the packs once.
-  The smaller copies add about 31% to eligible textures' unpadded pixel
-  storage. They stay cached when you switch back off for a quick comparison.
 * FRAME RATE: 30 FPS (the original, and the default, since not every machine
-  holds 60), 60 FPS ([60 fps](#60-fps)), or 60 FPS SMOOTH (60 fps with
-  [smooth motion](#smooth-motion)). Kept in
+  holds 60) or 60 FPS ([60 fps](#60-fps)). Kept in
   `conker-recomp-data/frame_rate.cfg`. Not online, where the session plays at
   the host's frame rate.
+* FRAME INTERPOLATION ON or OFF (the default): pictures drawn between the
+  game's frames, up to the display's refresh rate
+  ([frame interpolation](#frame-interpolation)). Kept in the same file.
 
 The window and the screen-covering modes each keep their own resolution,
 shape and fill. F11, Cmd+Enter, Alt+Enter or Ctrl+Cmd+F switch between the
@@ -283,8 +270,6 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     pause menu shows its copy of the last frame.
   * PACKS: the GRAPHICS page's TEXTURE PACKS row, ON or OFF.
   * SHARP DISTANCE: the GRAPHICS page's row of that name, ON or OFF.
-  * **ANISOTROPIC FILTERING** controls the same setting as the GRAPHICS page. Use
-    A or left and right here, or press **F6** in game.
 * ENHANCEMENTS: every enhancement that can be switched while the game
   runs, each ON or OFF, starting as its `CONKER_*` variable set it: SHARP
   TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),
@@ -292,7 +277,7 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
   DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the
   CONTROLS page's, here only until the game is closed), PAD BUTTONS,
-  60 FPS, SMOOTH MOTION, MY VIEW (online: only your own
+  60 FPS, FRAME INTERPOLATION, MY VIEW (online: only your own
   view and sounds, see docs/online-play.md) and UNCENSORED, in a list like LOAD REPORT's
   (nine rows at a time, scrolling). A or left and right switch the chosen one.
   SHARP TEXT and WIDESCREEN are the OPTIONS rows' settings and are kept in
@@ -722,12 +707,14 @@ Set `CONKER_SOFT_GLOWS=0` to compare with the original lighting.
 
 ## Sharper text
 
-The game's text font is enlarged 8 times with Super-xBR, a pixel-art
-upscaler, from the glyphs in your ROM when the game starts: the same
-letters, smoother and less blurred than the N64's filtering. The game draws
-each glyph a little short of its edges, which its blur hides, so those
-rectangles are widened over each glyph's empty border and the sharper
-letters are not cut off (`src/platform/font_rects.cpp`). The bubbles'
+The game's text font is redrawn 8 times larger from the glyphs in your ROM
+when the game starts: the same letters as solid shapes with clean edges,
+close to the HD texture pack's font. The grey texels at a letter's edges say
+how much of each texel its strokes cover, and the shape is corrected until
+it covers the same. The game draws each glyph a little short of its edges,
+which its blur hides, so those rectangles are widened over each glyph's empty
+border and the sharper letters are not cut off
+(`src/platform/font_rects.cpp`). The bubbles'
 pictures, such as the "more..." under a thought bubble, are drawn starting
 on a whole texel: the game sometimes starts them half a texel into a row,
 which blends each row into the next so the word looks doubled.
@@ -738,8 +725,8 @@ which blends each row into the next so the word looks doubled.
 The menus' lettered signs and headings (GAME1, OPTIONS, PLAY, the chapter
 names, the multiplayer modes, PAUSED and the rest) are drawn unfiltered, so
 at high resolutions they show as blocks. They are enlarged 4 times with
-Super-xBR from your ROM when the game starts, each heading as one picture so
-no seams show between its tiles, and so are the menus' joystick, the OPTIONS
+Super-xBR, a pixel-art upscaler, from your ROM when the game starts, each
+heading as one picture so no seams show between its tiles, and so are the menus' joystick, the OPTIONS
 speakers, the button prompts, the multiplayer heads and player pieces and the
 pause menu's coloured digits and dollar sign. The small P1 to P4 badges use the
 large badges' artwork. The speech and thought bubbles, and their shadows,
@@ -797,14 +784,22 @@ direction through a phase, and sprites keep their flip flags for each pair
 of draws. Multiplayer pickups grow, settle and shrink over the same amount
 of time at either rate. Their respawn timer is unchanged.
 
+The MULTI match scripts serve two sides on alternate frames: the two teams' gas
+canisters in Total War, the flags in Colors, and half of the bots at a time.
+Each side now keeps its turn for two frames, so its waits count at the 30 fps
+rate. Without this, one team's canister could stay away for the whole match.
+Heist's script counts two waits by frames: how soon the loose money bag may turn
+away from a player again, and one for a team's bots. They count at the 30 fps
+rate too, and lasted half as long before.
+
 We compared timers, motion and random calls at both rates in saved scenes and
 checked random calls in two-player MULTI matches (`CONKER_ROLL_LOG`,
 [diagnostics.md](diagnostics.md)).
 There may still be differences in situations those runs did not reach.
 
-## Smooth motion
+## Frame interpolation
 
-Off by default (60 FPS SMOOTH on the GRAPHICS page; `CONKER_SMOOTH=0` or `1` for
+Off by default (FRAME INTERPOLATION on the GRAPHICS page; `CONKER_SMOOTH=0` or `1` for
 one run). RT64 draws pictures between the game's frames, up to the display's
 refresh rate: on a 120 Hz display, two pictures for each frame at 60 fps or four
 at 30 fps. It matches each frame's draw calls with the last one's and blends

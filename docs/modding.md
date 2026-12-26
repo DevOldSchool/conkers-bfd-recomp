@@ -23,8 +23,16 @@ game again (what is not saved is lost). The choice is kept in
 later in the list win where two touch the same thing.
 
 The log (`last-run.log` for the app) lists each mod as on or off
-(`[conker] mod <id> <version>: on`), shows `Loading mod <id>` for each one
-that loads, and the game shows a message if a mod fails to load.
+(`[conker] mod <id> <version>: on`) and shows `Loading mod <id>` for each one
+that is on.
+
+If a mod that is on cannot be loaded, the game says which and why, in the log
+(`Error loading mods:`) and, when started from the desktop, in a message box.
+It then starts with no mods at all, as mods can depend on each other. The
+MODS page marks that mod FAILED and gives the reason. `mods.json` keeps your
+choice, so the same happens at every start until you turn the mod off there
+(then RESTART TO APPLY brings the others back) or install a version that
+loads.
 
 ### RecompLauncher
 
@@ -191,7 +199,10 @@ The markers are in `mods/include/modding.h`:
   (the shared code regions in `config/us.syms.toml`). Such a mod fails to
   load with "Function is not hookable" or "Attempted to replace a function
   that's been patched by the base recomp". The list is generated into
-  `build/<build folder>/generated/mod_locks.h`. `RECOMP_FORCE_PATCH`
+  `build/<build folder>/generated/mod_locks.h`, and `tools/check_mods.py`
+  checks the mods in `mods/` against it on every pull request: a new hook in
+  `config/us.toml` that one of them trips over has to go in another function,
+  such as its caller. `RECOMP_FORCE_PATCH`
   replaces one anyway, and drops the port's change to it (an enhancement or
   fix may stop working).
 * Replace the functions the port implements natively (libultra internals,

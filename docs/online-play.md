@@ -13,10 +13,10 @@ online version. Turn off code mods before hosting or joining. On desktop,
 **RESTART WITHOUT MODS** in the lobby disables them for one run.
 
 Desktop players should use the same release. PS5 releases have their own
-numbering. For example, [PS5 release 00.001.003](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/releases/tag/00.001.003)
-plays with [desktop release v0.1.3-beta.1](https://github.com/DevOldSchool/conkers-bfd-recomp/releases/tag/v0.1.3-beta.1).
+numbering. For example, [PS5 release 00.001.004](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/releases/tag/00.001.004)
+plays with [desktop release v0.1.4-beta.1](https://github.com/DevOldSchool/conkers-bfd-recomp/releases/tag/v0.1.4-beta.1).
 To check another PS5 release, open
-[`tools/ps5/main-version`](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/blob/00.001.003/tools/ps5/main-version)
+[`tools/ps5/main-version`](https://github.com/DevOldSchool/conkers-bfd-recomp-ps/blob/00.001.004/tools/ps5/main-version)
 at that release's tag in the PS5 repository. The first value is the desktop
 version to use.
 
@@ -81,7 +81,7 @@ The host's settings that change how the game plays (widescreen, draw distance,
 full detail, MP characters, UNCENSORED, the skips, SLOW ZOOM AIM) are used by everyone, and the lobby
 shows which differ from yours. A match plays at 30 fps whatever FRAME RATE
 says: not every machine keeps 60, and every player waits for the slowest
-(SMOOTH MOTION stays each player's own). The rest of your controls, pad buttons, haptics,
+(FRAME INTERPOLATION stays each player's own). The rest of your controls, pad buttons, haptics,
 window and volume stay yours. The session plays on a copy of the host's save,
 so nobody's own save changes.
 

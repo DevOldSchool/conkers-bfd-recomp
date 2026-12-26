@@ -572,10 +572,10 @@ public:
         // Multisample anti-aliasing from the GRAPHICS page (4X until the player chooses); RT64's
         // setup turns it off if the GPU cannot draw with that many samples.
         app_->userConfig.antialiasing = rt64_antialiasing(conker::display::antialiasing());
-        // Smooth motion (conker::frame_rate::smooth): RT64 draws pictures between two of the game's
+        // Frame interpolation (conker::frame_rate::smooth): RT64 draws pictures between two of the game's
         // frames by matching their draw calls and blending the transforms, at the display's refresh
         // rate, or with CONKER_REFRESH=<hz> at that rate (no faster than the display). It can be
-        // switched while the game runs (apply_smooth_motion).
+        // switched while the game runs (apply_frame_interpolation).
         if (const char* refresh = std::getenv("CONKER_REFRESH"); refresh != nullptr && refresh[0] != '\0') {
             if (const int hz = std::atoi(refresh); hz > 0) {
                 smooth_rate_ = RT64::UserConfiguration::RefreshRate::Manual;
@@ -612,7 +612,7 @@ public:
         applied_smooth_ = conker::frame_rate::smooth();
         app_->userConfig.refreshRate = applied_smooth_ ? smooth_rate_ : RT64::UserConfiguration::RefreshRate::Original;
         if (applied_smooth_) {
-            std::printf("[conker] smooth motion on\n");
+            std::printf("[conker] frame interpolation on\n");
         }
         // Every present is counted (the debug menu's SHOW FPS) and, with CONKER_LATENCY_LOG, logged.
         RT64::SetPresentHook([](uint64_t tag, int index, int count) { conker::latency::presented(tag, index, count); });
@@ -765,7 +765,7 @@ public:
         // With frame interpolation, the game's own rate: RT64 otherwise reads it from the VI history,
         // where a frame that took one retrace too many reads as no steady rate and switches
         // interpolation off for a few frames (often under load, as when turning the camera fast).
-        apply_smooth_motion();
+        apply_frame_interpolation();
         if (applied_smooth_) {
             app_->state->setRefreshRate(conker::frame_rate::sixty_fps() ? 60 : 30);
         }
@@ -908,8 +908,8 @@ private:
     RT64::UserConfiguration::RefreshRate smooth_rate_ = RT64::UserConfiguration::RefreshRate::Display;
     bool applied_smooth_ = false;
 
-    // Smooth motion switched on or off (the OPTIONS page's FRAME RATE row, the debug menu).
-    void apply_smooth_motion() {
+    // Frame interpolation switched on or off (the GRAPHICS page's row, the debug menu).
+    void apply_frame_interpolation() {
         const bool smooth = conker::frame_rate::smooth();
         if (smooth == applied_smooth_) {
             return;
@@ -917,7 +917,7 @@ private:
         applied_smooth_ = smooth;
         app_->userConfig.refreshRate = smooth ? smooth_rate_ : RT64::UserConfiguration::RefreshRate::Original;
         app_->updateUserConfig(false);
-        std::printf("[conker] smooth motion %s\n", smooth ? "on" : "off");
+        std::printf("[conker] frame interpolation %s\n", smooth ? "on" : "off");
     }
 
     static RT64::UserConfiguration::Antialiasing rt64_antialiasing(int samples) {

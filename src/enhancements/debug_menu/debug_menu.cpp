@@ -45,7 +45,8 @@
 //                      steered back
 //     MODS             the mods in conker-recomp-data/mods, on and off (kept in mods.json; a new one
 //                      starts off, and the page says to trust where a mod came from); mods load
-//                      when the game starts, so after a change RESTART TO APPLY starts it again
+//                      when the game starts, so after a change RESTART TO APPLY starts it again. If
+//                      one could not be loaded the game started with none, and the page says which
 //     TELEPORT         X, Y, Z, facing and camera yaw to move him to, and spots kept in
 //                      conker-recomp-data/debug_spots.txt
 //     LOAD SNAPSHOT    a list of saves/snapshots/; A starts one (resume_point.cpp)
@@ -178,7 +179,7 @@ using conker::frame_input::Invert;
 
 enum class Page { Main, DebugView, Enhancements, Controls, Mods, Teleport, Spots, Snapshots, Reports, Scene };
 enum MainRow { kDebugView, kEnhancements, kControls, kMods, kTeleport, kLoadSnapshot, kSaveReport, kLoadReport, kLoadScene, kMainRows };
-enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kSharpDistance, kHDMipmaps, kDebugViewRows };
+enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kSharpDistance, kFiltering, kDebugViewRows };
 // The controls page's rows: these, then a row for each of the mapped buttons (for the keyboard, then
 // its stick, walk and zoom keys), then RESET BUTTONS.
 enum ControlsRow {
@@ -302,7 +303,9 @@ struct Mod {
     std::string version;
     std::string label;        // the display name, upper case for the game's font
     std::string description;  // the short description, the same
-    bool loaded;              // on when the game started, so its code is running
+    std::string error;        // why it did not load, the same ("" if it was off or nothing is wrong with it)
+    bool on_at_start;         // on when the game started
+    bool loaded;              // and its code is running: no mod's is when one of them did not load
 };
 
 std::string upper(std::string text) {
@@ -318,11 +321,21 @@ bool mod_on(const std::string& id) {
 // Whether each was on is taken the first time, before the page can change anything.
 const std::vector<Mod>& mods() {
     static const std::vector<Mod> all = [] {
+        const std::vector<recomp::mods::ModLoadErrorDetails> errors = recomp::mods::get_mod_load_errors();
         std::vector<Mod> list;
         for (const recomp::mods::ModDetails& details : recomp::mods::get_all_mod_details(kModGameId)) {
             const std::string& description = details.short_description.empty() ? details.description : details.short_description;
+            const auto error = std::find_if(errors.begin(), errors.end(),
+                                            [&](const auto& each) { return each.mod_id == details.mod_id; });
+            std::string reason;
+            if (error != errors.end()) {
+                // An error in a mod's code says what it is in the detail.
+                const bool in_code = error->error == recomp::mods::ModLoadError::FailedToLoadCode;
+                reason = in_code ? error->error_param : recomp::mods::error_to_string(error->error) + " " + error->error_param;
+            }
+            const bool on = mod_on(details.mod_id);
             list.push_back({details.mod_id, details.version.to_string(), upper(details.display_name), upper(description),
-                            mod_on(details.mod_id)});
+                            upper(reason), on, on && errors.empty()});
         }
         return list;
     }();
@@ -359,8 +372,11 @@ bool wait_for_mods_saved() {
 
 // A mod switched since the game started, which only a restart applies.
 bool mods_changed() {
-    return std::any_of(mods().begin(), mods().end(), [](const Mod& mod) { return mod_on(mod.id) != mod.loaded; });
+    return std::any_of(mods().begin(), mods().end(), [](const Mod& mod) { return mod_on(mod.id) != mod.on_at_start; });
 }
+
+// The game started without the mods that were on, as one of them could not be loaded.
+bool mods_failed() { return !recomp::mods::get_mod_load_errors().empty(); }
 
 // --- spots ---------------------------------------------------------------------------------------
 
@@ -863,6 +879,17 @@ void step_antialiasing(int direction) {
     conker::display::request_supersampling(choice.supersample);
 }
 
+std::vector<std::string> debug_view_rows() {
+    return {std::string("SHOW FPS  ") + on_off(g_show_fps),
+            std::string("SHOW POSITION  ") + on_off(g_show_position),
+            std::string("INSPECT  ") + on_off(conker::inspector::active()),
+            std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
+            "AA  " + antialiasing_words(),
+            std::string("PACKS  ") + on_off(conker::display::texture_packs()),
+            std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance()),
+            std::string("ANISOTROPIC FILTERING  ") + on_off(conker::display::hd_mipmaps())};
+}
+
 void draw_page(uint8_t* rdram, recomp_context* ctx) {
     char text[kTextSize];
     switch (g_page) {
@@ -875,16 +902,7 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
             break;
         case Page::DebugView:
             draw_title(rdram, ctx, "DEBUG VIEW");
-            draw_rows(rdram, ctx,
-                      {std::string("SHOW FPS  ") + on_off(g_show_fps),
-                       std::string("SHOW POSITION  ") + on_off(g_show_position),
-                       std::string("INSPECT  ") + on_off(conker::inspector::active()),
-                       std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
-                       "AA  " + antialiasing_words(),
-                       std::string("PACKS  ") + on_off(conker::display::texture_packs()),
-                       std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance()),
-                       std::string("ANISOTROPIC FILTERING  ") + on_off(conker::display::hd_mipmaps())},
-                      g_view_row, 0, kDebugViewRows);
+            draw_rows(rdram, ctx, debug_view_rows(), g_view_row, 0, kDebugViewRows);
             break;
         case Page::Enhancements: {
             std::snprintf(text, sizeof(text), "ENHANCEMENTS  %d/%d", g_switch_row + 1,
@@ -917,7 +935,8 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
             }
             std::vector<std::string> rows;
             for (const Mod& mod : mods()) {
-                rows.push_back(mod.label + "  " + on_off(mod_on(mod.id)));
+                const bool on = mod_on(mod.id);
+                rows.push_back(mod.label + "  " + (on && !mod.error.empty() ? "FAILED" : on_off(on)));
             }
             const bool changed = mods_changed();
             if (changed) {
@@ -930,7 +949,9 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
                 draw_text(rdram, ctx, kCenterX, kInfoY + kLineHeight, kCentered, kOtherColor, "WHAT IS NOT SAVED IS LOST");
             } else {
                 // Wrapped, ending on the line where one line would be, so the lines below stay put.
-                const std::vector<std::string> lines = wrap_lines(mods()[g_mod_row].description, 3);
+                const Mod& mod = mods()[g_mod_row];
+                const std::vector<std::string> lines =
+                    wrap_lines(mod.error.empty() ? mod.description : "DID NOT LOAD  " + mod.error, 3);
                 const int first_y = kInfoY - static_cast<int>(lines.size() - 1) * kLineHeight;
                 for (size_t i = 0; i < lines.size(); i++) {
                     draw_text(rdram, ctx, kCenterX, first_y + static_cast<int>(i) * kLineHeight, kCentered, kOtherColor, lines[i]);
@@ -938,6 +959,9 @@ void draw_page(uint8_t* rdram, recomp_context* ctx) {
                 if (changed) {
                     draw_text(rdram, ctx, kCenterX, kInfoY + kLineHeight, kCentered, kOtherColor,
                               "CHANGES APPLY WHEN THE GAME STARTS AGAIN");
+                } else if (mods_failed()) {
+                    draw_text(rdram, ctx, kCenterX, kInfoY + kLineHeight, kCentered, kWarningColor,
+                              "A MOD DID NOT LOAD SO NONE ARE RUNNING");
                 }
             }
             break;
@@ -1234,8 +1258,8 @@ std::string report_json(uint8_t* rdram) {
     report["settings"] = settings;
     report["system"] = conker::status::system();
     report["gpu_faults"] = conker::gpu_faults::status();
-    // Every installed mod, and whether it was on as the game started (what a change on the MODS page
-    // applies only after a restart), so a report from a modded game says so.
+    // Every installed mod, and whether its code is running (what a change on the MODS page applies only
+    // after a restart), so a report from a modded game says so.
     nlohmann::json installed = nlohmann::json::array();
     for (const Mod& mod : mods()) {
         installed.push_back({{"id", mod.id}, {"version", mod.version}, {"on", mod.loaded}});
@@ -1378,10 +1402,11 @@ int32_t debug_view_page(int vertical, int horizontal, bool fresh_horizontal, uin
         case kSharpDistance:
             conker::display::request_sharp_distance(!conker::display::sharp_distance());
             break;
-        case kHDMipmaps:
+        case kFiltering:
             conker::display::request_hd_mipmaps(!conker::display::hd_mipmaps());
             break;
     }
+    std::printf("[conker] debug menu: %s\n", debug_view_rows()[static_cast<size_t>(g_view_row)].c_str());
     return kSelectSound;
 }
 
@@ -1853,13 +1878,13 @@ extern "C" void conker_debug_menu_tick(uint8_t* rdram, recomp_context* ctx) {
     // Not online: the overlay's text goes into game memory on this machine only, which desynced a
     // match from its first frame (as the menu itself, see debug_menu_enabled).
     const bool overlay_allowed = !conker::net::active() && !conker::net::in_place();
-    // Only the shortcut needs a message. Both menus already show the current value.
-    static Clock::time_point mipmaps_until{};
+    // Only F6 needs a message: both menus show the current value.
+    static Clock::time_point filtering_until{};
     if (conker::input::take_hd_mipmaps_press()) {
         conker::display::request_hd_mipmaps(!conker::display::hd_mipmaps());
-        mipmaps_until = now + std::chrono::milliseconds(1500);
+        filtering_until = now + std::chrono::milliseconds(1500);
     }
-    if (overlay_allowed && !g_active && now < mipmaps_until) {
+    if (overlay_allowed && !g_active && now < filtering_until) {
         draw_text(rdram, ctx, kOverlayX, y, kLeft, 0xFFFFFFFF,
                   std::string("ANISOTROPIC FILTERING  ") + on_off(conker::display::hd_mipmaps()));
         y += kLineHeight;
