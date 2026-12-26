@@ -61,7 +61,6 @@ void start_listening_keys() {}
 int take_heard_key() { return 0; }
 
 bool take_debug_menu_press() { return false; }
-bool take_hd_mipmaps_press() { return false; }
 
 bool has_rumble(int /*port*/) { return false; }
 void set_rumble(int /*port*/, bool /*on*/) {}

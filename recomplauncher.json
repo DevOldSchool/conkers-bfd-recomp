@@ -80,7 +80,7 @@
   "settings": [
     {
       "id": "mode",
-      "label": "Display mode",
+      "label": "Display Mode",
       "group": "Graphics",
       "in": "display",
       "defaults": { "mode": "fullscreen" },
@@ -92,7 +92,7 @@
     },
     {
       "id": "window_widescreen",
-      "label": "Windowed widescreen",
+      "label": "Windowed Widescreen",
       "group": "Graphics",
       "in": "display",
       "defaults": { "window_widescreen": "0" },
@@ -103,7 +103,7 @@
     },
     {
       "id": "screen_widescreen",
-      "label": "Fullscreen widescreen",
+      "label": "Fullscreen Widescreen",
       "group": "Graphics",
       "in": "display",
       "defaults": { "screen_widescreen": "1" },
@@ -114,7 +114,7 @@
     },
     {
       "id": "sharp",
-      "label": "Sharp text and menus",
+      "label": "Sharp Text and Menus",
       "group": "Graphics",
       "in": "display",
       "defaults": { "sharp": "1" },
@@ -125,7 +125,7 @@
     },
     {
       "id": "sharp_distance",
-      "label": "Sharp distance",
+      "label": "Distant Detail",
       "group": "Graphics",
       "in": "display",
       "defaults": { "sharp_distance": "1" },
@@ -135,19 +135,22 @@
       ]
     },
     {
-      "id": "supersampling",
-      "label": "Supersampling",
+      "id": "antialiasing",
+      "label": "Anti-Aliasing",
       "group": "Graphics",
       "in": "display",
-      "defaults": { "supersampling": "0" },
+      "defaults": { "antialiasing": "4", "supersampling": "0" },
       "choices": [
-        { "label": "Off", "set": { "supersampling": "0" } },
-        { "label": "On", "set": { "supersampling": "1" } }
+        { "label": "Off", "set": { "antialiasing": "1", "supersampling": "0" } },
+        { "label": "2X", "set": { "antialiasing": "2", "supersampling": "0" } },
+        { "label": "4X", "set": { "antialiasing": "4", "supersampling": "0" } },
+        { "label": "8X", "set": { "antialiasing": "8", "supersampling": "0" } },
+        { "label": "Supersampling", "set": { "supersampling": "1" } }
       ]
     },
     {
       "id": "texture_packs",
-      "label": "Texture packs",
+      "label": "Texture Packs",
       "group": "Graphics",
       "in": "display",
       "defaults": { "texture_packs": "1" },
@@ -158,7 +161,7 @@
     },
     {
       "id": "fps",
-      "label": "Frame rate",
+      "label": "Frame Rate",
       "group": "Performance",
       "in": "frame_rate",
       "defaults": { "fps": "30" },
@@ -169,7 +172,7 @@
     },
     {
       "id": "smooth",
-      "label": "Frame interpolation",
+      "label": "Frame Interpolation",
       "group": "Performance",
       "in": "frame_rate",
       "defaults": { "smooth": "0" },

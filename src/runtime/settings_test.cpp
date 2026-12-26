@@ -96,7 +96,7 @@ std::vector<Setting> settings(bool modes) {
     }
     all.push_back(number("ANTIALIASING", samples, display::request_antialiasing));
     all.push_back(on_off("SUPERSAMPLING", display::request_supersampling));
-    all.push_back(on_off("SHARP DISTANCE", display::request_sharp_distance));
+    all.push_back(on_off("DISTANT DETAIL", display::request_distant_detail));
     all.push_back(on_off("TEXTURE PACKS", display::request_texture_packs));
     for (Setting& setting : all) {
         setting.graphics = setting.name == "SHARP TEXT" || setting.name == "WIDESCREEN" || &setting - all.data() >= first_graphics;

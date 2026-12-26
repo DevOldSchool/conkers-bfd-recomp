@@ -179,7 +179,7 @@ using conker::frame_input::Invert;
 
 enum class Page { Main, DebugView, Enhancements, Controls, Mods, Teleport, Spots, Snapshots, Reports, Scene };
 enum MainRow { kDebugView, kEnhancements, kControls, kMods, kTeleport, kLoadSnapshot, kSaveReport, kLoadReport, kLoadScene, kMainRows };
-enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kSharpDistance, kFiltering, kDebugViewRows };
+enum DebugViewRow { kShowFps, kShowPosition, kInspect, kFreeCamera, kAntialiasing, kPacks, kDistantDetail, kDebugViewRows };
 // The controls page's rows: these, then a row for each of the mapped buttons (for the keyboard, then
 // its stick, walk and zoom keys), then RESET BUTTONS.
 enum ControlsRow {
@@ -886,8 +886,7 @@ std::vector<std::string> debug_view_rows() {
             std::string("FREE CAMERA  ") + on_off(conker::free_camera::active()),
             "AA  " + antialiasing_words(),
             std::string("PACKS  ") + on_off(conker::display::texture_packs()),
-            std::string("SHARP DISTANCE  ") + on_off(conker::display::sharp_distance()),
-            std::string("ANISOTROPIC FILTERING  ") + on_off(conker::display::hd_mipmaps())};
+            std::string("DISTANT DETAIL  ") + on_off(conker::display::distant_detail())};
 }
 
 void draw_page(uint8_t* rdram, recomp_context* ctx) {
@@ -1399,11 +1398,8 @@ int32_t debug_view_page(int vertical, int horizontal, bool fresh_horizontal, uin
         case kPacks:
             conker::display::request_texture_packs(!conker::display::texture_packs());
             break;
-        case kSharpDistance:
-            conker::display::request_sharp_distance(!conker::display::sharp_distance());
-            break;
-        case kFiltering:
-            conker::display::request_hd_mipmaps(!conker::display::hd_mipmaps());
+        case kDistantDetail:
+            conker::display::request_distant_detail(!conker::display::distant_detail());
             break;
     }
     std::printf("[conker] debug menu: %s\n", debug_view_rows()[static_cast<size_t>(g_view_row)].c_str());
@@ -1878,17 +1874,6 @@ extern "C" void conker_debug_menu_tick(uint8_t* rdram, recomp_context* ctx) {
     // Not online: the overlay's text goes into game memory on this machine only, which desynced a
     // match from its first frame (as the menu itself, see debug_menu_enabled).
     const bool overlay_allowed = !conker::net::active() && !conker::net::in_place();
-    // Only F6 needs a message: both menus show the current value.
-    static Clock::time_point filtering_until{};
-    if (conker::input::take_hd_mipmaps_press()) {
-        conker::display::request_hd_mipmaps(!conker::display::hd_mipmaps());
-        filtering_until = now + std::chrono::milliseconds(1500);
-    }
-    if (overlay_allowed && !g_active && now < filtering_until) {
-        draw_text(rdram, ctx, kOverlayX, y, kLeft, 0xFFFFFFFF,
-                  std::string("ANISOTROPIC FILTERING  ") + on_off(conker::display::hd_mipmaps()));
-        y += kLineHeight;
-    }
     if (g_show_fps && overlay_allowed) {
         std::string fps_text = std::to_string(g_fps) + " FPS";
         if (shown_fps > g_fps + 2) {

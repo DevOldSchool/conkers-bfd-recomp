@@ -2,7 +2,7 @@
 // (A, or a step either way) turns the same page into a GRAPHICS page, the engine drawing only its
 // rows, until B: the display mode (WINDOWED, BORDERLESS, FULL SCREEN), the picture's shape (4:3 or
 // WIDESCREEN), the resolution the picture is drawn at in that mode, the ANTIALIASING, whether the
-// sharper text and menus are drawn (SHARP TEXT or ORIGINAL TEXT), SHARP DISTANCE, TEXTURE PACKS,
+// sharper text and menus are drawn (SHARP TEXT or ORIGINAL TEXT), DISTANT DETAIL, TEXTURE PACKS,
 // the FRAME RATE and FRAME INTERPOLATION (src/enhancements/frame_rate), drawn in that order down the page. B there is
 // taken from the page's buttons (D_8008FDD4 + 0x20, read by func_151DF1BC after the engine) so
 // that it goes back to OPTIONS instead of leaving it. The GRAPHICS row borrows option 10, which
@@ -54,8 +54,8 @@
 //   show, as the same kind of carousel: OFF, the multisample counts the GPU can draw with (2X, 4X,
 //   8X), then SUPERSAMPLING (twice the resolution averaged down, with up to 4X as well), a step
 //   either way moving along them.
-// * The sharp distance row borrows option 8, the controls row's, which the GRAPHICS page does not
-//   show: SHARP DISTANCE or BLURRY DISTANCE, as the console drew it (src/platform/display_mode.hpp).
+// * The distant detail row borrows option 8, the controls row's, which the GRAPHICS page does not
+//   show: DISTANT DETAIL ON, or OFF as the console drew it (src/platform/display_mode.hpp).
 // * The texture pack row borrows option 19 (DIRECTION: two values): TEXTURE PACKS, the packs in
 //   conker-recomp-data/texture_packs, or N64 TEXTURES, the game's own (src/platform/display_mode.hpp).
 // * The frame rate row borrows option 22: 30 FPS or 60 FPS.
@@ -105,7 +105,8 @@ constexpr uint16_t kMenuA = 0x10;                // A on CHEATS opens it
 constexpr uint16_t kMenuB = 0x20;                // B leaves OPTIONS (func_15007668)
 constexpr int8_t kNoLabel = -1;
 constexpr int kStickSpread = 18;                 // extra room on each side of the rows, in pixels
-constexpr int kWideWordSpread = 6;               // and more for the anti-aliasing and distance rows
+constexpr int kWideWordSpread = 6;               // and more for the anti-aliasing row
+constexpr int kDistantDetailSpread = 14;         // and for DISTANT DETAIL OFF
 constexpr int kInterpolationSpread = 31;         // and for FRAME INTERPOLATION OFF, the longest
 constexpr int kEngineRowSpacing = 0x22;          // func_151E3344's row pitch on this page
 constexpr int kPageTop = 0x46;                   // the top row's y, as the engine has it: the sound icon clears the heading
@@ -157,7 +158,7 @@ bool g_rate_shown = false;       // this call has the frame rate and frame inter
 int8_t g_shown_rate = 0;
 int8_t g_shown_interpolation = 0;  // 1 on
 bool g_controls_shown = false;   // this call has the controls row
-bool g_distance_shown = false;   // this call has the sharp distance row (option 8 on GRAPHICS)
+bool g_distance_shown = false;   // this call has the distant detail row (option 8 on GRAPHICS)
 int8_t g_shown_distance = 0;     // 0 on, 1 off
 int8_t g_shown_packs = 0;        // 0 on, 1 off
 bool g_a_was_held = false;       // controller 1's A at the last call, for a press on that row
@@ -553,8 +554,8 @@ extern "C" void conker_display_options_begin(uint8_t* rdram, recomp_context* ctx
     }
 
     g_distance_shown = true;
-    g_shown_distance = conker::display::sharp_distance() ? 0 : 1;
-    borrow(rdram, g_mouse_row, g_shown_distance, {"SHARP DISTANCE", "BLURRY DISTANCE"});
+    g_shown_distance = conker::display::distant_detail() ? 0 : 1;
+    borrow(rdram, g_mouse_row, g_shown_distance, {"DISTANT DETAIL ON", "DISTANT DETAIL OFF"});
     ctx->r4 |= 1u << g_mouse_row.option;
 
     g_shown_packs = conker::display::texture_packs() ? 0 : 1;
@@ -666,7 +667,7 @@ extern "C" void conker_display_options_end(uint8_t* rdram, recomp_context* /*ctx
         conker::display::request_antialiasing(choice.samples);
         conker::display::request_supersampling(choice.supersample);
     } else if (distance != g_shown_distance) {
-        conker::display::request_sharp_distance(distance == 0);
+        conker::display::request_distant_detail(distance == 0);
     } else if (packs != g_shown_packs) {
         conker::display::request_texture_packs(packs == 0);
     }
@@ -681,9 +682,12 @@ extern "C" void conker_display_options_sticks(uint8_t* rdram, recomp_context* ct
                      selected == g_mouse_row.option || selected == g_rate_row.option ||
                      selected == g_interpolation_row.option)) {
         ctx->r16 += kStickSpread;
-        // SUPERSAMPLING and BLURRY DISTANCE run under them too.
-        if (g_graphics_open && (selected == g_volume_row.option || selected == g_mouse_row.option)) {
+        // SUPERSAMPLING and DISTANT DETAIL OFF run under them too.
+        if (g_graphics_open && selected == g_volume_row.option) {
             ctx->r16 += kWideWordSpread;
+        }
+        if (g_graphics_open && selected == g_mouse_row.option) {
+            ctx->r16 += kDistantDetailSpread;
         }
         if (selected == g_interpolation_row.option) {
             ctx->r16 += kInterpolationSpread;

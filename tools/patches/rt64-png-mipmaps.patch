@@ -1,7 +1,59 @@
+diff --git a/src/hle/rt64_draw_call.h b/src/hle/rt64_draw_call.h
+index 1cc3f01..8f6c8ef 100644
+--- a/src/hle/rt64_draw_call.h
++++ b/src/hle/rt64_draw_call.h
+@@ -172,6 +172,10 @@ namespace RT64 {
+         bool rawTMEM;
+         bool valid;
+ 
++        // The first tile of a level of detail draw whose other tiles are each half the size of the one
++        // before, in the same format: plain mipmaps of this one.
++        bool mipmapChain;
++
+         bool validTexcoords() const {
+             return (minTexcoord.x <= maxTexcoord.x) && (minTexcoord.y <= maxTexcoord.y);
+         }
+diff --git a/src/hle/rt64_state.cpp b/src/hle/rt64_state.cpp
+index 6ac9fb2..2e0de77 100644
+--- a/src/hle/rt64_state.cpp
++++ b/src/hle/rt64_state.cpp
+@@ -275,6 +275,7 @@ namespace RT64 {
+                     }
+ 
+                     dstCallTile.valid = true;
++                    dstCallTile.mipmapChain = false;
+                     dstCallTile.loadTile = tile;
+                     dstCallTile.reinterpretTile = false;
+                     dstCallTile.reinterpretSiz = 0;
+@@ -438,6 +439,23 @@ namespace RT64 {
+                         dstRDPTile.nativeSampler = NATIVE_SAMPLER_NONE;
+                     }
+                 }
++
++                // Whether the levels are mipmaps of the first tile, so that a replacement for that tile with levels
++                // of its own can stand in for them all. Detail and sharpen modes use the tiles for something else.
++                if (usesLOD && (drawCall.otherMode.textDetail() == G_TD_CLAMP)) {
++                    const DrawCallTile &first = drawData.callTiles[drawCall.tileIndex];
++                    bool chain = first.valid && !first.tileCopyUsed && (first.loadTile.shifts == 0) && (first.loadTile.shiftt == 0);
++                    for (uint32_t t = 1; (t < drawCall.tileCount) && chain; t++) {
++                        const DrawCallTile &level = drawData.callTiles[drawCall.tileIndex + t];
++                        const LoadTile &a = first.loadTile;
++                        const LoadTile &b = level.loadTile;
++                        chain = level.valid && !level.tileCopyUsed && (b.fmt == a.fmt) && (b.siz == a.siz) && (b.cms == a.cms) && (b.cmt == a.cmt) &&
++                            (b.shifts == t) && (b.shiftt == t) &&
++                            (level.sampleWidth == std::max(first.sampleWidth >> t, 1)) && (level.sampleHeight == std::max(first.sampleHeight >> t, 1));
++                    }
++
++                    drawData.callTiles[drawCall.tileIndex].mipmapChain = chain;
++                }
+             }
+             
+             // Increase the load operation count.
 diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index a99a9b9..e3bd193 100644
 --- a/src/render/rt64_framebuffer_renderer.cpp
 +++ b/src/render/rt64_framebuffer_renderer.cpp
-@@ -226,6 +226,7 @@
+@@ -226,6 +226,7 @@ namespace RT64 {
      void FramebufferRenderer::createGPUTiles(const DrawCallTile *callTiles, uint32_t callTileCount, interop::GPUTile *dstGPUTiles, const FramebufferManager *fbManager, 
          TextureCache *textureCache, uint64_t submissionFrame)
      {
@@ -9,15 +61,16 @@ diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuf
          for (uint32_t i = 0; i < callTileCount; i++) {
              const DrawCallTile &callTile = callTiles[i];
              if (!callTile.valid) {
-@@ -250,6 +251,7 @@
+@@ -250,6 +251,8 @@ namespace RT64 {
                      gpuTile.flags.fromCopy = true;
                      gpuTile.flags.rawTMEM = false;
                      gpuTile.flags.hasMipmaps = false;
 +                    gpuTile.flags.pngMipmaps = false;
++                    gpuTile.flags.replacesLevels = false;
                  }
              }
              else {
-@@ -258,7 +260,8 @@
+@@ -258,7 +261,8 @@ namespace RT64 {
                  bool textureReplaced = false;
                  bool hasMipmaps = false;
                  bool shiftedByHalf = false;
@@ -27,30 +80,32 @@ diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuf
  
                  // Describe the GPU tile for a regular texture.
                  gpuTile.ulScale.x = gpuTile.tcScale.x;
-@@ -271,6 +274,8 @@
+@@ -271,6 +275,8 @@ namespace RT64 {
                  gpuTile.flags.fromCopy = false;
                  gpuTile.flags.rawTMEM = !textureReplaced && callTile.rawTMEM;
                  gpuTile.flags.hasMipmaps = hasMipmaps;
-+                // Even the smallest generated level must cover at least the original tile.
-+                gpuTile.flags.pngMipmaps = usePNGMipmaps && generatedMipmaps && gpuTile.tcScale.x >= 4.0f && gpuTile.tcScale.y >= 4.0f;
++                gpuTile.flags.pngMipmaps = usePNGMipmaps && generatedMipmaps;
++                gpuTile.flags.replacesLevels = gpuTile.flags.pngMipmaps && callTile.mipmapChain;
                  gpuTile.flags.shiftedByHalf = shiftedByHalf;
              }
          }
 diff --git a/src/render/rt64_texture.h b/src/render/rt64_texture.h
+index 95618bc..b4a1685 100644
 --- a/src/render/rt64_texture.h
 +++ b/src/render/rt64_texture.h
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,7 @@ namespace RT64 {
          uint32_t tlut = 0;
          LoadTile loadTile;
          uint32_t mipmaps = 0;
-+        bool generatedMipmaps = false;
++        bool generatedMipmaps = false; // Set before the upload: whether to make smaller levels from the first.
          uint64_t memorySize = 0;
          std::vector<uint8_t> bytesTMEM;
          bool decodeTMEM = false;
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+index 34e99f5..dd1e90e 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
-@@ -288,10 +288,11 @@
+@@ -288,10 +288,11 @@ namespace RT64 {
          }
      }
  
@@ -63,7 +118,7 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
  
          // Find the matching texture index in the hash map.
          const auto it = hashMap.find(hash);
-@@ -306,7 +307,8 @@
+@@ -306,7 +307,8 @@ namespace RT64 {
          if (textureReplaced) {
              textureScale = textureScales[textureIndex];
              textureDimensions = cachedTextureReplacementDimensions[textureIndex];
@@ -73,7 +128,7 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
              shiftedByHalf = textureReplacementShiftedByHalf[textureIndex];
          }
          else {
-@@ -440,7 +442,7 @@
+@@ -440,7 +442,7 @@ namespace RT64 {
  
                  if (fileLoaded) {
                      worker->commandList->begin();
@@ -82,20 +137,49 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
                      worker->commandList->end();
  
                      // Only execute the command list and wait if the texture was loaded successfully.
-@@ -548,29 +550,60 @@
+@@ -540,6 +542,29 @@ namespace RT64 {
+         }
+     }
+     
++    static constexpr uint32_t MaxGeneratedLevels = 14;
++
++    // Exact halves only, down to four texels, so a texture shrinking into the distance always has a level to match.
++    // A cutout stops at a quarter: averaged further, its alpha falls under the game's threshold and it thins out.
++    static uint32_t generatedLevelCount(const uint8_t *bytes, uint32_t width, uint32_t height, uint32_t rowPitch) {
++        uint32_t limit = MaxGeneratedLevels;
++        for (uint32_t y = 0; (y < height) && (limit == MaxGeneratedLevels); y++) {
++            for (uint32_t x = 0; x < width; x++) {
++                if (bytes[y * rowPitch + x * 4 + 3] != 255) {
++                    limit = 3;
++                    break;
++                }
++            }
++        }
++
++        uint32_t levels = 1;
++        while ((levels < limit) && ((width >> (levels - 1)) % 2 == 0) && ((height >> (levels - 1)) % 2 == 0) && (std::min(width, height) >> levels) >= 4) {
++            levels++;
++        }
++
++        return levels;
++    }
++
+     void TextureCache::setRGBA32(Texture *dstTexture, RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, uint32_t width, uint32_t height, uint32_t rowPitch, std::unique_ptr<RenderBuffer> &dstUploadResource, RenderPool *uploadResourcePool, std::mutex *uploadResourcePoolMutex) {
+         assert(dstTexture != nullptr);
+         assert(device != nullptr);
+@@ -551,29 +576,60 @@ namespace RT64 {
          dstTexture->format = RenderFormat::R8G8B8A8_UNORM;
          dstTexture->width = width;
          dstTexture->height = height;
 -        dstTexture->mipmaps = 1;
 -        dstTexture->texture = device->createTexture(RenderTextureDesc::Texture2D(width, height, 1, dstTexture->format));
--
--        uint32_t alignedRowPitch = nextSizeAlignedTo(rowPitch, TextureDataPitchAlignment);
 +        // Only replacement PNGs opt in. Keep level zero byte-for-byte for rectangles,
 +        // magnification and instant A/B comparisons. Never read back from an upload heap.
-+        dstTexture->mipmaps = dstTexture->generatedMipmaps ? 3 : 1;
++        dstTexture->mipmaps = dstTexture->generatedMipmaps ? generatedLevelCount(bytes, width, height, rowPitch) : 1;
 +        dstTexture->texture = device->createTexture(RenderTextureDesc::Texture2D(width, height, dstTexture->mipmaps, dstTexture->format));
-+
-+        uint32_t offsets[3], pitches[3];
+ 
+-        uint32_t alignedRowPitch = nextSizeAlignedTo(rowPitch, TextureDataPitchAlignment);
++        uint32_t offsets[MaxGeneratedLevels], pitches[MaxGeneratedLevels];
 +        uint32_t totalSize = 0;
 +        for (uint32_t level = 0; level < dstTexture->mipmaps; level++) {
 +            offsets[level] = nextSizeAlignedTo(totalSize, TextureDataPlacementAlignment);
@@ -110,13 +194,11 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
          }
          else {
 -            dstUploadResource = device->createBuffer(RenderBufferDesc::UploadBuffer(alignedRowPitch * height));
--        }
--
++            dstUploadResource = device->createBuffer(RenderBufferDesc::UploadBuffer(totalSize));
+         }
+ 
 -        dstTexture->memorySize = alignedRowPitch * height;
 -
-+            dstUploadResource = device->createBuffer(RenderBufferDesc::UploadBuffer(totalSize));
-+        }
-+
 +        dstTexture->memorySize = totalSize;
          uint8_t *dstData = reinterpret_cast<uint8_t *>(dstUploadResource->map());
 -        const uint8_t *srcData = reinterpret_cast<const uint8_t *>(bytes);
@@ -157,18 +239,18 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
      }
  
      static RenderTextureDimension toRenderDimension(ddspp::TextureType type) {
-@@ -953,6 +986,10 @@
+@@ -956,6 +1012,10 @@ namespace RT64 {
              if (data != nullptr) {
                  uint32_t rowPitch = uint32_t(width) * 4;
                  size_t byteCount = uint32_t(height) * rowPitch;
-+                // Two exact 2x reductions, with bounded upload sizes and no dropped odd edges.
++                // Exact 2x reductions (at least two), with bounded upload sizes and no dropped odd edges.
 +                replacementTexture->generatedMipmaps = preparePNGMipmaps.load() &&
 +                    width >= 16 && height >= 16 && width <= 8192 && height <= 8192 &&
 +                    (width % 4 == 0) && (height % 4 == 0);
                  TextureCache::setRGBA32(replacementTexture, device, commandList, data, byteCount, uint32_t(width), uint32_t(height), rowPitch, dstUploadResource, resourcePool);
                  stbi_image_free(data);
                  loadedTexture = true;
-@@ -1319,9 +1356,9 @@
+@@ -1326,9 +1386,9 @@ namespace RT64 {
          }
      }
  
@@ -180,7 +262,7 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
      }
  
      bool TextureCache::useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex) {
-@@ -1329,8 +1366,8 @@
+@@ -1336,8 +1396,8 @@ namespace RT64 {
          interop::float3 textureDimensions;
          bool textureReplaced;
          bool hasMipmaps;
@@ -192,9 +274,10 @@ diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.c
      
      bool TextureCache::addReplacement(uint64_t hash, const std::string &relativePath, ReplacementShift shift) {
 diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+index 8d2b96d..d7c13f7 100644
 --- a/src/render/rt64_texture_cache.h
 +++ b/src/render/rt64_texture_cache.h
-@@ -150,7 +150,7 @@
+@@ -166,7 +166,7 @@ namespace RT64 {
          void clearReplacements();
          void add(uint64_t hash, uint64_t creationFrame, Texture *texture);
          void replace(uint64_t hash, Texture *texture, bool shiftedByHalf, bool referenceCounted);
@@ -203,7 +286,7 @@ diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
          bool evict(uint64_t submissionFrame, std::vector<uint64_t> &evictedHashes);
          void incrementLock();
          void decrementLock();
-@@ -225,6 +225,9 @@
+@@ -245,6 +245,9 @@ namespace RT64 {
          std::mutex streamPerformanceMutex;
          uint64_t streamLoadTimeTotal = 0;
          uint64_t streamLoadCount = 0;
@@ -213,7 +296,7 @@ diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
          TextureMap textureMap;
          std::mutex textureMapMutex;
          RenderWorker *directWorker;
-@@ -243,7 +246,7 @@
+@@ -263,7 +266,7 @@ namespace RT64 {
          void queueGPUUploadTMEM(uint64_t hash, uint64_t creationFrame, const uint8_t *bytes, int bytesCount, int width, int height, uint32_t tlut, const LoadTile &loadTile, bool decodeTMEM);
          void waitForGPUUploads();
          void addResolvedPaths(uint64_t hash, uint32_t width, uint32_t height, uint32_t tlut, const LoadTile &loadTile, const std::vector<uint8_t> &bytesTMEM, bool decodeTMEM, std::vector<ReplacementResolvedPath> &resolvedPaths, uint64_t exclusiveDbHash = 0);
@@ -222,7 +305,7 @@ diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
          bool useTexture(uint64_t hash, uint64_t submissionFrame, uint32_t &textureIndex);
          bool addReplacement(uint64_t hash, const std::string &relativePath, ReplacementShift shift);
          bool hasReplacement(uint64_t hash);
-@@ -270,6 +273,6 @@
+@@ -292,6 +295,6 @@ namespace RT64 {
          static void setRGBA32(Texture *dstTexture, RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, uint32_t width, uint32_t height, uint32_t rowPitch, std::unique_ptr<RenderBuffer> &dstUploadResource, RenderPool *uploadResourcePool = nullptr, std::mutex *uploadResourcePoolMutex = nullptr);
          static bool setDDS(Texture *dstTexture, RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, std::unique_ptr<RenderBuffer> &dstUploadResource, RenderPool *uploadResourcePool = nullptr, std::mutex *uploadResourcePoolMutex = nullptr);
          static bool setLowMipCache(RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, std::unique_ptr<RenderBuffer> &dstUploadResource, std::unordered_map<std::string, LowMipCacheTexture> &dstTextureMap, uint64_t &totalMemory);
@@ -232,19 +315,33 @@ diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
  };
 \ No newline at end of file
 diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+index 15d88d5..e47872d 100644
 --- a/src/shaders/RasterPS.hlsl
 +++ b/src/shaders/RasterPS.hlsl
-@@ -159,7 +159,8 @@
+@@ -159,7 +159,21 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
      
      computeLOD(otherMode, instanceRenderIndices[gConstants.renderIndex].rdpTileCount, instanceRDPParams[instanceIndex].primLOD, lodScale, ddxVertexUV, ddyVertexUV, tileIndex0, tileIndex1, lodFraction);
  
 -    const bool filterRectHD = renderFlagRect(rp.flags) && (instanceRenderIndices[gConstants.renderIndex].filterRectHD != 0);
 +    const bool worldTexture = !renderFlagRect(rp.flags);
++
++    // Scaled LOD (distant detail): the game's smaller tiles are low detail, and picking them by the longer side
++    // of the pixel's footprint blurs ground seen at a shallow angle. A replacement with levels of its own is
++    // sampled for all of them instead, anisotropically (sampleTexture).
++    if (worldTexture && renderFlagUpscaleLOD(rp.flags) && (otherMode.textLOD() == G_TL_LOD) &&
++        gpuTileFlagReplacesLevels(GPUTiles[instanceRenderIndices[gConstants.renderIndex].rdpTileIndex].flags)) {
++        const uint sampler0 = renderFlagDynamicTiles(rp.flags) ? RDPTiles[instanceRenderIndices[gConstants.renderIndex].rdpTileIndex].nativeSampler : renderFlagNativeSampler0(rp.flags);
++        if (sampler0 != NATIVE_SAMPLER_NONE) {
++            tileIndex0 = 0;
++            tileIndex1 = 0;
++        }
++    }
++
 +    const bool filterRectHD = !worldTexture && (instanceRenderIndices[gConstants.renderIndex].filterRectHD != 0);
      float4 texVal0 = float4(0.0f, 0.0f, 0.0f, 1.0f);
      float4 texVal1 = float4(0.0f, 0.0f, 0.0f, 1.0f);
      if (renderFlagUsesTexture0(rp.flags)) {
-@@ -173,7 +174,7 @@
+@@ -173,7 +187,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          
          const GPUTile gpuTile = GPUTiles[globalTileIndex];
          const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
@@ -253,7 +350,7 @@ diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
      }
      
      if (renderFlagUsesTexture1(rp.flags)) {
-@@ -189,7 +190,7 @@
+@@ -189,7 +203,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
          const GPUTile gpuTile = GPUTiles[globalTileIndex];
          const float2 textureUV = gpuTileFlagHighRes(gpuTile.flags) ? vertexUV : lowResUV;
          const uint nativeSampler = renderFlagNativeSampler1(rp.flags);
@@ -263,9 +360,10 @@ diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
      
      // Color combiner.
 diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+index 47b1abc..7b80997 100644
 --- a/src/shaders/TextureSampler.hlsli
 +++ b/src/shaders/TextureSampler.hlsli
-@@ -217,7 +217,7 @@
+@@ -217,7 +217,7 @@ float4 sampleTextureLevel(const RDPTile rdpTile, const GPUTile gpuTile, bool fil
      }
  }
  
@@ -274,7 +372,7 @@ diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
      const bool texturePerspective = (otherMode.textPersp() == G_TP_PERSP);
      const bool applyCorrection = (!texturePerspective && !renderFlagRect(renderFlags));
  
-@@ -266,7 +266,14 @@
+@@ -266,7 +266,14 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
      const bool canDecodeTMEM = renderFlagCanDecodeTMEM(renderFlags);
      const bool usesHDR = renderFlagUsesHDR(renderFlags);
      const uint nativeSampler = rdpTile.nativeSampler;
@@ -290,7 +388,7 @@ diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
  
      // The marked cards are axis-aligned, clamped tiles with a shared one-texel border.
      // For replacements without mipmaps, spread four bilinear reads over the pixel.
-@@ -311,10 +318,13 @@
+@@ -311,10 +318,13 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
          }
          else {
              // Must normalize the texture coordinate and the derivatives.
@@ -308,22 +406,29 @@ diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
              // Choose the native sampler that was determined to be compatible.
              switch (nativeSampler) {
 diff --git a/src/shared/rt64_gpu_tile.h b/src/shared/rt64_gpu_tile.h
+index 4548f15..fd40727 100644
 --- a/src/shared/rt64_gpu_tile.h
 +++ b/src/shared/rt64_gpu_tile.h
-@@ -18,6 +18,7 @@
+@@ -18,6 +18,8 @@ namespace interop {
              uint rawTMEM : 1;
              uint hasMipmaps : 1;
              uint shiftedByHalf : 1;
 +            uint pngMipmaps : 1;
++            uint replacesLevels : 1;
          };
  
          uint value;
-@@ -46,6 +47,10 @@
+@@ -46,6 +48,15 @@ namespace interop {
          return flags & 0x10;
      }
  
 +    bool gpuTileFlagPNGMipmaps(GPUTileFlags flags) {
 +        return flags & 0x40;
++    }
++
++    // The replacement's own levels stand in for the game's smaller tiles (DrawCallTile::mipmapChain).
++    bool gpuTileFlagReplacesLevels(GPUTileFlags flags) {
++        return flags & 0x80;
 +    }
 +
      bool gpuTileFlagShiftedByHalf(GPUTileFlags flags) {

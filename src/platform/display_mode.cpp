@@ -39,8 +39,7 @@ std::atomic<int> g_antialiasing{0};          // 0 until the player chooses: the 
 std::atomic<int> g_antialiasing_default{4};  // the renderer lowers it to what the GPU can draw
 std::atomic<uint32_t> g_antialiasing_supported{1};
 std::atomic<bool> g_supersampling{false};
-std::atomic<bool> g_sharp_distance{true};
-std::atomic<bool> g_hd_mipmaps{true};
+std::atomic<bool> g_distant_detail{true};
 std::atomic<bool> g_texture_packs{true};
 std::atomic<float> g_rendered_aspect{float(kPictureWidth) / kPictureHeight};
 std::mutex g_save_mutex;
@@ -67,8 +66,8 @@ bool parse_mode(const std::string& text, Mode* mode) {
 
 // display.cfg holds "mode=<name>", "window_scale=<n>", "screen_scale=<n>", "window_widescreen=<0|1>",
 // "screen_widescreen=<0|1>", "sharp=<0|1>", "antialiasing=<1|2|4|8>" (only once chosen),
-// "supersampling=<0|1>", "sharp_distance=<0|1>", "hd_mipmaps=<0|1>" and "texture_packs=<0|1>". A scale of 0 is the
-// largest.
+// "supersampling=<0|1>", "sharp_distance=<0|1>" (DISTANT DETAIL) and "texture_packs=<0|1>" lines; a
+// scale of 0 is the largest.
 void save() {
     std::lock_guard lock(g_save_mutex);
     const bool keep = g_keep_saved.load();
@@ -88,8 +87,7 @@ void save() {
         file << "antialiasing=" << samples << '\n';
     }
     file << "supersampling=" << (g_supersampling.load() ? 1 : 0) << '\n';
-    file << "sharp_distance=" << (g_sharp_distance.load() ? 1 : 0) << '\n';
-    file << "hd_mipmaps=" << (g_hd_mipmaps.load() ? 1 : 0) << '\n';
+    file << "sharp_distance=" << (g_distant_detail.load() ? 1 : 0) << '\n';
     file << "texture_packs=" << (g_texture_packs.load() ? 1 : 0) << '\n';
     if (!file) {
         std::fprintf(stderr, "[conker] could not write %s\n", config_path().string().c_str());
@@ -132,12 +130,15 @@ Mode startup_mode() {
         } else if (key == "supersampling") {
             g_supersampling.store(std::atoi(value.c_str()) != 0);
         } else if (key == "sharp_distance") {
-            g_sharp_distance.store(std::atoi(value.c_str()) != 0);
-        } else if (key == "hd_mipmaps") {
-            g_hd_mipmaps.store(std::atoi(value.c_str()) != 0);
+            g_distant_detail.store(std::atoi(value.c_str()) != 0);
         } else if (key == "texture_packs") {
             g_texture_packs.store(std::atoi(value.c_str()) != 0);
         }
+    }
+    // SUPERSAMPLING comes with 4X, or the most below it the GPU can draw with (set_antialiasing_supported).
+    // RecompLauncher writes only the supersampling line, so the count beside it is from the choice before.
+    if (g_supersampling.load() && g_antialiasing.load() != 0) {
+        g_antialiasing.store(4);
     }
     if (const char* value = std::getenv("CONKER_DISPLAY"); value != nullptr && value[0] != '\0') {
         if (!parse_mode(value, &mode)) {
@@ -272,7 +273,16 @@ void request_antialiasing(int samples) {
     save();
 }
 
-void set_antialiasing_supported(uint32_t counts) { g_antialiasing_supported.store(counts | 1u); }
+void set_antialiasing_supported(uint32_t counts) {
+    counts |= 1u;
+    g_antialiasing_supported.store(counts);
+    // A saved count this GPU cannot draw with (RecompLauncher offers them all) becomes the most below it.
+    int samples = g_antialiasing.load();
+    while (samples > 1 && (counts & static_cast<uint32_t>(samples)) == 0) {
+        samples /= 2;
+    }
+    g_antialiasing.store(samples);
+}
 
 uint32_t antialiasing_supported() { return g_antialiasing_supported.load(); }
 
@@ -286,17 +296,7 @@ void request_supersampling(bool on) {
     save();
 }
 
-bool sharp_distance() { return g_sharp_distance.load(); }
-
-bool hd_mipmaps() { return g_hd_mipmaps.load(); }
-
-void request_hd_mipmaps(bool on) {
-    if (g_hd_mipmaps.exchange(on) == on) {
-        return;
-    }
-    std::printf("[conker] HD mipmaps: %s\n", on ? "on" : "off");
-    save();
-}
+bool distant_detail() { return g_distant_detail.load(); }
 
 bool texture_packs() { return g_texture_packs.load(); }
 
@@ -308,11 +308,11 @@ void request_texture_packs(bool on) {
     save();
 }
 
-void request_sharp_distance(bool on) {
-    if (g_sharp_distance.exchange(on) == on) {
+void request_distant_detail(bool on) {
+    if (g_distant_detail.exchange(on) == on) {
         return;
     }
-    std::printf("[conker] sharp distance: %s\n", on ? "on" : "off");
+    std::printf("[conker] distant detail: %s\n", on ? "on" : "off");
     save();
 }
 

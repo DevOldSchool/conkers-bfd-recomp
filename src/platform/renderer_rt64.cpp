@@ -730,9 +730,9 @@ public:
         const uint32_t copies = conker::display::frame_copy_count();
         tasks_without_copy_ = copies != seen_copies_ ? 0 : tasks_without_copy_ + 1;
         seen_copies_ = copies;
-        // Prepare smaller levels on the first load with HD mipmaps enabled. Keep them
-        // cached so subsequent switches only change the sampler.
-        const bool mips = conker::display::hd_mipmaps();
+        // See conker::display::distant_detail: a pack's smaller levels are made when it first loads
+        // with the setting on, and kept, so that later switches only change the sampler.
+        const bool mips = conker::display::distant_detail();
         const bool prepare_mips = mips && !app_->textureCache->preparePNGMipmaps.exchange(true);
         app_->textureCache->usePNGMipmaps.store(mips);
         update_packs(prepare_mips);
@@ -933,9 +933,9 @@ private:
     // the new sample count (as its own inspector does), waiting for its queues to go idle first, so
     // this runs where updateScreen does; the frame buffers start again empty, like a new resolution.
     int applied_samples_ = 1;
-    // See conker::display::sharp_distance: RT64's texture LOD scale.
-    void apply_sharp_distance() {
-        const bool sharp = conker::display::sharp_distance();
+    // See conker::display::distant_detail: RT64's texture LOD scale.
+    void apply_distant_detail() {
+        const bool sharp = conker::display::distant_detail();
         if (sharp == app_->enhancementConfig.textureLOD.scale) {
             return;
         }
@@ -1010,7 +1010,7 @@ private:
             return;
         }
         apply_antialiasing();
-        apply_sharp_distance();
+        apply_distant_detail();
         const conker::display::Mode mode = conker::display::current();
         const bool windowed = mode == conker::display::Mode::Windowed;
         const int scale = windowed ? conker::display::window_scale() : conker::display::screen_scale();

@@ -80,9 +80,6 @@ PadKind controller_kind(int port);  // any port's
 // (L3 + R3) or the ` key. Safe to call from any thread.
 bool take_debug_menu_press();
 
-// F6 compares HD filtering in place unless the player has mapped that key.
-bool take_hd_mipmaps_press();
-
 // A port's rumble pak: present while that port's pad can rumble. set_rumble turns the pak's motor
 // on or off; both are safe to call from any thread.
 bool has_rumble(int port = 0);

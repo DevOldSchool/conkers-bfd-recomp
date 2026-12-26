@@ -305,7 +305,6 @@ void update_mouse(uint16_t& buttons, bool zoom_in, bool zoom_out) {
 }
 
 std::atomic<int> g_debug_menu_presses{0};
-std::atomic<bool> g_hd_mipmaps_pressed{false};
 std::atomic<uint16_t> g_menu_buttons{0};  // controller 1 as the default mapping has it (read_menu)
 // Controller 1's pad alone, as the default mapping has it, and its stick (read_menu_pad).
 std::atomic<uint16_t> g_menu_pad_buttons{0};
@@ -1627,23 +1626,16 @@ void update() {
         for (const Key& k : kKeys) {
             if (held(k.key)) menu_keys |= k.n64;
         }
-        // Live texture comparison. A player mapping or a key being rebound takes priority.
-        static bool f6_down = false;
-        const bool f6 = held(SDL_SCANCODE_F6);
-        bool toggle_mipmaps = f6 && !f6_down && !g_listen_keys.load();
-        f6_down = f6;
         bool row_held[kKeyRows] = {};
         {
             std::lock_guard lock(g_key_mutex);
             for (int i = 0; i < kKeyRows; i++) {
                 for (int key : g_key_mapping[i]) {
                     row_held[i] = row_held[i] || held(key);
-                    if (key == SDL_SCANCODE_F6) toggle_mipmaps = false;
                 }
                 if (i < kMappedButtonCount && row_held[i]) buttons |= kMappedButtons[i].n64;
             }
         }
-        if (toggle_mipmaps) g_hd_mipmaps_pressed.store(true, std::memory_order_relaxed);
         listen_keys(keys, key_count);
         x = static_cast<float>(int(row_held[kStickRight]) - int(row_held[kStickLeft]));
         y = static_cast<float>(int(row_held[kStickUp]) - int(row_held[kStickDown]));
@@ -2051,10 +2043,6 @@ void read_menu_pad(uint16_t* buttons, float* x, float* y) {
 
 bool take_debug_menu_press() {
     return g_debug_menu_presses.exchange(0, std::memory_order_relaxed) > 0 && !g_blocked.load(std::memory_order_relaxed);
-}
-
-bool take_hd_mipmaps_press() {
-    return g_hd_mipmaps_pressed.exchange(false, std::memory_order_relaxed) && !g_blocked.load(std::memory_order_relaxed);
 }
 
 bool has_rumble(int port) { return port >= 0 && port < kPorts && g_ports[port].has_rumble.load(std::memory_order_relaxed); }
