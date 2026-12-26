@@ -69,6 +69,7 @@ explains how the pieces fit together.
   ```sh
   python3 tools/check_tree.py
   python3 tools/check_links.py
+  python3 tools/check_mods.py
   ruff check tools
   shellcheck --severity=warning tools/*.sh
   ```

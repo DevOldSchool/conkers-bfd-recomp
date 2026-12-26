@@ -191,7 +191,10 @@ The markers are in `mods/include/modding.h`:
   (the shared code regions in `config/us.syms.toml`). Such a mod fails to
   load with "Function is not hookable" or "Attempted to replace a function
   that's been patched by the base recomp". The list is generated into
-  `build/<build folder>/generated/mod_locks.h`. `RECOMP_FORCE_PATCH`
+  `build/<build folder>/generated/mod_locks.h`, and `tools/check_mods.py`
+  checks the mods in `mods/` against it on every pull request: a new hook in
+  `config/us.toml` that one of them trips over has to go in another function,
+  such as its caller. `RECOMP_FORCE_PATCH`
   replaces one anyway, and drops the port's change to it (an enhancement or
   fix may stop working).
 * Replace the functions the port implements natively (libultra internals,

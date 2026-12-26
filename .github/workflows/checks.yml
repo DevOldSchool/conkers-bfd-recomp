@@ -53,6 +53,9 @@ jobs:
       - name: Check documentation links
         run: python3 tools/check_links.py
 
+      - name: Check that no mod hooks a function the port changes
+        run: python3 tools/check_mods.py
+
       - name: Check projected shadow receivers
         run: |
           c++ -std=c++20 -Isrc tests/shadow_receivers.cpp -o "$RUNNER_TEMP/check-shadows"
