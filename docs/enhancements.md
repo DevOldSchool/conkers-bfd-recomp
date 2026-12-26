@@ -707,12 +707,14 @@ Set `CONKER_SOFT_GLOWS=0` to compare with the original lighting.
 
 ## Sharper text
 
-The game's text font is enlarged 8 times with Super-xBR, a pixel-art
-upscaler, from the glyphs in your ROM when the game starts: the same
-letters, smoother and less blurred than the N64's filtering. The game draws
-each glyph a little short of its edges, which its blur hides, so those
-rectangles are widened over each glyph's empty border and the sharper
-letters are not cut off (`src/platform/font_rects.cpp`). The bubbles'
+The game's text font is redrawn 8 times larger from the glyphs in your ROM
+when the game starts: the same letters as solid shapes with clean edges,
+close to the HD texture pack's font. The grey texels at a letter's edges say
+how much of each texel its strokes cover, and the shape is corrected until
+it covers the same. The game draws each glyph a little short of its edges,
+which its blur hides, so those rectangles are widened over each glyph's empty
+border and the sharper letters are not cut off
+(`src/platform/font_rects.cpp`). The bubbles'
 pictures, such as the "more..." under a thought bubble, are drawn starting
 on a whole texel: the game sometimes starts them half a texel into a row,
 which blends each row into the next so the word looks doubled.
@@ -723,8 +725,8 @@ which blends each row into the next so the word looks doubled.
 The menus' lettered signs and headings (GAME1, OPTIONS, PLAY, the chapter
 names, the multiplayer modes, PAUSED and the rest) are drawn unfiltered, so
 at high resolutions they show as blocks. They are enlarged 4 times with
-Super-xBR from your ROM when the game starts, each heading as one picture so
-no seams show between its tiles, and so are the menus' joystick, the OPTIONS
+Super-xBR, a pixel-art upscaler, from your ROM when the game starts, each
+heading as one picture so no seams show between its tiles, and so are the menus' joystick, the OPTIONS
 speakers, the button prompts, the multiplayer heads and player pieces and the
 pause menu's coloured digits and dollar sign. The small P1 to P4 badges use the
 large badges' artwork. The speech and thought bubbles, and their shadows,
