@@ -2120,6 +2120,13 @@ func = "func_150A3A70"
 before_vram = 0x150AE198
 text = "{ int conker_60fps_script_miss(uint8_t*, gpr, gpr, gpr); int miss = conker_60fps_script_miss(rdram, ctx->r4, ctx->r16, ctx->r17); if (miss) { ctx->r2 = miss; goto L_150AE19C; } }"
 
+# The match scripts serve two sides on alternate frames (Total War's canisters, flags, bots).
+# After the interpreter's subtraction: at 60 fps, a side keeps its turn for both halves of a 30 Hz step.
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150ADE34
+text = "{ void conker_60fps_script_turn(uint8_t*, gpr, gpr, gpr*); conker_60fps_script_turn(rdram, ctx->r16, ctx->r17, &ctx->r11); }"
+
 # This call stays inside the interpreter's recompiled region, bypassing the
 # function redirects used by CONKER_ROLL_LOG. Both paths reach the division.
 [[patches.hook]]

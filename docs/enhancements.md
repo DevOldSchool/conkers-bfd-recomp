@@ -782,6 +782,14 @@ direction through a phase, and sprites keep their flip flags for each pair
 of draws. Multiplayer pickups grow, settle and shrink over the same amount
 of time at either rate. Their respawn timer is unchanged.
 
+The MULTI match scripts serve two sides on alternate frames: the two teams' gas
+canisters in Total War, the flags in Colors, and half of the bots at a time.
+Each side now keeps its turn for two frames, so its waits count at the 30 fps
+rate. Without this, one team's canister could stay away for the whole match.
+Heist's script counts two waits by frames: how soon the loose money bag may turn
+away from a player again, and one for a team's bots. They count at the 30 fps
+rate too, and lasted half as long before.
+
 We compared timers, motion and random calls at both rates in saved scenes and
 checked random calls in two-player MULTI matches (`CONKER_ROLL_LOG`,
 [diagnostics.md](diagnostics.md)).
