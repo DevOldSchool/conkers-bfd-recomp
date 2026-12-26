@@ -142,8 +142,11 @@ boot.
 ## Skip any cutscene
 
 On an N64, L only skips a cutscene already watched, and some, such as the
-whole opening of a new game, not at all. Here L skips every cutscene, the
-first time too. Skipping any part of the opening goes on to where Conker
+whole opening of a new game, not at all. Here L skips them all, the first
+time too, except the game's ending and the short game over film, which keep
+the game's own rules: the ending plays in full, as the credits only follow
+once it has run to its end, and L or A as the game over film starts goes to
+the title menu. Skipping any part of the opening goes on to where Conker
 wakes up, its own skip target in the game's data (about 45 seconds into a
 new game instead of 7 minutes). `CONKER_SKIP_CUTSCENES=0` keeps the original
 rules.

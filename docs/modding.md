@@ -113,8 +113,8 @@ marked as the end of a stretch (MRS BEE's, before BARN BOYS). The bests are
 kept with `conker_mod_data_save`. While it runs, hooks on `func_1501E400`,
 which runs a cutscene for a frame, hold L for the game, so every cutscene is
 skipped as soon as the game allows (with SKIP CUTSCENES on, the port's
-default, that is every one). `conker.h` declares what it uses, and names every
-cheat's bit in `cheat_flags`.
+default, that is every one but the ending and the game over film). `conker.h`
+declares what it uses, and names every cheat's bit in `cheat_flags`.
 
 You need:
 
