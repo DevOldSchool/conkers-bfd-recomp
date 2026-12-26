@@ -6,12 +6,16 @@
 // sign has a V or a D, so the V is ERASE's A upside down with the inside between its legs
 // cleared, and the D is the stem of PLAY's P joined to the right part of CONT...'s O.
 //
-// Everything is done at four times the game's size. Each source sign is enlarged with Super-xBR
+// Everything is done at four times the game's size. Each source sign is enlarged
 // and turned level by its own tilt; each letter is found by its bright core and cut out halfway
 // to its neighbours with a soft edge, so its glow comes along. The word is laid out level, turned
 // to the target frame's tilt and laid over that frame, enlarged with its own lettering cleared;
 // where glows overlap the brighter one wins. The unlit signs use the unlit letters at the same
-// places. The game-size signs are the large ones scaled down into the frame's inside.
+// places. The game-size signs are large ones scaled down into the frame's inside.
+//
+// The signs are built twice. The game-size ones come from signs enlarged with Super-xBR and must not
+// change: texture packs find SAVE and LOAD by the hash of their tiles. The large ones shown in
+// their place are built from signs redrawn as the other menus are (redraw.cpp).
 #include "enhancements/sharp_menus/pause_signs.hpp"
 
 #include <algorithm>
@@ -28,11 +32,20 @@ namespace {
 using menu_art::Image;
 
 constexpr int kScale = 4;
+static_assert(kScale == menu_art::kRedrawScale);
 constexpr int kInset = 4;     // pause_save's inside: more than 4 pixels in from the outline
 constexpr float kFeather = 3; // softness of the cuts between letters, in large pixels
 
 // First tile of each sign's unlit pair; the lit pair follows.
 constexpr int kCont = 2003, kQuit = 2044, kErase = 2007, kPlay = 2039;
+
+// The sign whose frame SAVE or LOAD is put on.
+int frame_tiles(int sign) { return sign == kSave ? kCont : kQuit; }
+
+using Enlarge = Image (*)(const Image&);
+
+Image super_xbr(const Image& image) { return menu_art::super_xbr(image, kScale); }
+Image redraw(const Image& image) { return menu_art::redraw(image, menu_art::Look::Glowing); }
 
 struct Core {
     int x0, x1, y0, y1;
@@ -45,10 +58,10 @@ struct Level {
     double degrees = 0;         // its tilt
 };
 
-Level make_level(const Image& sign) {
+Level make_level(const Image& sign, Enlarge enlarge) {
     Level out;
     out.degrees = menu_art::tilt(sign);
-    out.image = menu_art::rotate(menu_art::super_xbr(sign, kScale), -out.degrees);
+    out.image = menu_art::rotate(enlarge(sign), -out.degrees);
     const std::vector<uint8_t> mask = menu_art::inside_mask(sign, kInset);
     Image big(sign.width * kScale, sign.height * kScale);
     for (int y = 0; y < big.height; y++)
@@ -146,12 +159,12 @@ struct Source {
     int top = 0, bottom = 0;           // the rows cut out, around the letters' middle
 };
 
-std::optional<Source> make_source(int first, size_t letters) {
+std::optional<Source> make_source(int first, size_t letters, Enlarge enlarge) {
     Source source;
     for (int variant = 0; variant < 2; variant++) {
         const std::optional<Image> sign = menu_art::load_row(first + variant * 2, 2);
         if (!sign) return std::nullopt;
-        source.level[variant] = make_level(*sign);
+        source.level[variant] = make_level(*sign, enlarge);
     }
     source.cores = find_cores(source.level[kLit]);
     if (source.cores.size() < letters) return std::nullopt;
@@ -318,12 +331,13 @@ Image word(const std::vector<Image>& letters) {
 
 // The word on the target frame: the frame enlarged with its own lettering cleared, the word
 // centred in its inside and turned to its tilt.
-Image on_frame(const Image& frame, const Level& target, const Level& target_lit, std::pair<int, int> offset, const Image& letters) {
+Image on_frame(const Image& frame, const Level& target, const Level& target_lit, std::pair<int, int> offset, const Image& letters,
+               Enlarge enlarge) {
     Image cleared = frame;
     const std::vector<uint8_t> inside = menu_art::inside_mask(frame, kInset);
     for (size_t i = 0; i < inside.size(); i++)
         if (inside[i]) std::fill_n(&cleared.pixels[i * 4], 4, 0.0f);
-    const Image base = menu_art::super_xbr(cleared, kScale);
+    const Image base = enlarge(cleared);
 
     int x0 = target_lit.image.width, x1 = -1, y0 = target_lit.image.height, y1 = -1;
     for (int y = 0; y < target_lit.image.height; y++) {
@@ -383,39 +397,49 @@ Image game_size(const Image& frame, const Image& large) {
     return out;
 }
 
-std::unique_ptr<Signs> build() {
-    const std::optional<Source> erase = make_source(kErase, 5);  // E R A S E
-    const std::optional<Source> play = make_source(kPlay, 4);    // P L A Y
-    const std::optional<Source> cont = make_source(kCont, 4);    // C O N T (then the dots)
-    if (!erase || !play || !cont) return nullptr;
-    auto signs = std::make_unique<Signs>();
-    for (int sign = 0; sign < 2; sign++) {
-        const int frame_tiles = sign == kSave ? kCont : kQuit;
-        Level levels[2];
-        std::optional<Image> frames[2];
-        for (int variant = 0; variant < 2; variant++) {
-            frames[variant] = menu_art::load_row(frame_tiles + variant * 2, 2);
-            if (!frames[variant]) return nullptr;
-            levels[variant] = make_level(*frames[variant]);
+// A sign at 4x, unlit and lit.
+std::optional<std::array<Image, 2>> build_large(Sign sign, Enlarge enlarge) {
+    const std::optional<Source> erase = make_source(kErase, 5, enlarge);  // E R A S E
+    const std::optional<Source> play = make_source(kPlay, 4, enlarge);    // P L A Y
+    const std::optional<Source> cont = make_source(kCont, 4, enlarge);    // C O N T (then the dots)
+    if (!erase || !play || !cont) return std::nullopt;
+    std::array<Image, 2> out;
+    Level levels[2];
+    std::optional<Image> frames[2];
+    for (int variant = 0; variant < 2; variant++) {
+        frames[variant] = menu_art::load_row(frame_tiles(sign) + variant * 2, 2);
+        if (!frames[variant]) return std::nullopt;
+        levels[variant] = make_level(*frames[variant], enlarge);
+    }
+    const std::pair<int, int> offset = offset_between(levels[kLit].image, levels[kUnlit].image);
+    for (int variant = 0; variant < 2; variant++) {
+        std::vector<Image> letters;
+        if (sign == kSave) {
+            const std::optional<Image> v = letter_v(*erase, variant);
+            if (!v) return std::nullopt;
+            letters = {letter(*erase, variant, 3), letter(*erase, variant, 2), *v, letter(*erase, variant, 4)};
+        } else {
+            const Core& a = play->cores[2];
+            const float left = (play->cores[1].x1 + a.x0) / 2.0f;
+            // PLAY's A and Y overlap: follow the A's right leg down.
+            const Image play_a = cut(*play, variant, left, left, a.x1 - 10.0f, a.x1 + 8.0f);
+            letters = {letter(*play, variant, 1), letter(*cont, variant, 1), play_a, letter_d(*play, *cont, variant)};
         }
-        const std::pair<int, int> offset = offset_between(levels[kLit].image, levels[kUnlit].image);
+        out[variant] = on_frame(*frames[variant], levels[variant], levels[kLit],
+                                variant == kUnlit ? offset : std::pair<int, int>{0, 0}, word(letters), enlarge);
+    }
+    return out;
+}
+
+std::unique_ptr<Signs> build() {
+    auto signs = std::make_unique<Signs>();
+    for (const Sign sign : {kSave, kLoad}) {
+        const std::optional<std::array<Image, 2>> enlarged = build_large(sign, super_xbr);
+        if (!enlarged) return nullptr;
         for (int variant = 0; variant < 2; variant++) {
-            std::vector<Image> letters;
-            if (sign == kSave) {
-                const std::optional<Image> v = letter_v(*erase, variant);
-                if (!v) return nullptr;
-                letters = {letter(*erase, variant, 3), letter(*erase, variant, 2), *v, letter(*erase, variant, 4)};
-            } else {
-                const Core& a = play->cores[2];
-                const float left = (play->cores[1].x1 + a.x0) / 2.0f;
-                // PLAY's A and Y overlap: follow the A's right leg down.
-                const Image play_a = cut(*play, variant, left, left, a.x1 - 10.0f, a.x1 + 8.0f);
-                letters = {letter(*play, variant, 1), letter(*cont, variant, 1), play_a, letter_d(*play, *cont, variant)};
-            }
-            const Image large = on_frame(*frames[variant], levels[variant], levels[kLit],
-                                         variant == kUnlit ? offset : std::pair<int, int>{0, 0}, word(letters));
-            const Image small_sign = game_size(*frames[variant], large);
-            signs->large[sign][variant] = large;
+            const std::optional<Image> frame = menu_art::load_row(frame_tiles(sign) + variant * 2, 2);
+            if (!frame) return nullptr;
+            const Image small_sign = game_size(*frame, (*enlarged)[variant]);
             signs->tiles[sign][variant] = {menu_art::encode_tile(small_sign, 0), menu_art::encode_tile(small_sign, 32)};
         }
     }
@@ -439,5 +463,7 @@ const Signs* get() {
     });
     return signs.get();
 }
+
+std::optional<std::array<Image, 2>> large(Sign sign) { return build_large(sign, redraw); }
 
 } // namespace conker::pause_signs

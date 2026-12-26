@@ -58,8 +58,9 @@ struct Pack : RT64::FileSystem {
     }
 
     // Adds `png` as the replacement for the texture with RT64 hash `hash`. Drawn without RT64's
-    // half-texel shift by default: Super-xBR keeps each original pixel at the top left of its
-    // block, where the N64 samples it. Other pictures can ask for RT64's usual "half".
+    // half-texel shift by default: the menus are drawn unfiltered, so an enlarged tile covers
+    // exactly what the game's tile did and joins the ones beside it. Pictures the game filters can
+    // ask for RT64's usual "half".
     void add(const std::string& path, uint64_t hash, std::vector<uint8_t> png, const char* shift = "none") {
         files[path] = std::move(png);
         hashes[path] = hash;

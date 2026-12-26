@@ -742,16 +742,19 @@ which blends each row into the next so the word looks doubled.
 
 The menus' lettered signs and headings (GAME1, OPTIONS, PLAY, the chapter
 names, the multiplayer modes, PAUSED and the rest) are drawn unfiltered, so
-at high resolutions they show as blocks. They are enlarged 4 times with
-Super-xBR, a pixel-art upscaler, from your ROM when the game starts, each
+at high resolutions they show as blocks. They are redrawn 4 times
+larger from your ROM when the game starts, with their edges straightened and
+sharpened (the painted headings most, the green signs and the icons more
+gently, to keep their glow and shading) and Rare's shapes and colours kept, each
 heading as one picture so no seams show between its tiles, and so are the menus' joystick, the OPTIONS
 speakers, the button prompts, the multiplayer heads and player pieces and the
 pause menu's coloured digits and dollar sign. The small P1 to P4 badges use the
 large badges' artwork. The speech and thought bubbles, and their shadows,
-are enlarged the same way. Other pictures such as most of the small
+are enlarged with Super-xBR, a pixel-art upscaler. Other pictures such as most of the small
 statistics icons, among them the skull over the kills on a match's pause
 screen, are left as they are. `CONKER_SHARP_MENUS=0` keeps the original
-signs; the OPTIONS row turns the sharper text and menus off together.
+signs; the OPTIONS row turns the sharper text and menus off together. They
+are made in the background while the game starts, so it does not wait for them.
 
 ## Texture packs
 

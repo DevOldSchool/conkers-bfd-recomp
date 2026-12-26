@@ -39,6 +39,17 @@ StoredTile encode_tile(const Image& image, int x0);  // the 32x32 at column x0, 
 // Straight (not premultiplied) RGBA bytes, rounded.
 std::vector<uint8_t> to_rgba8(const Image& image);
 
+// `image` kRedrawScale times larger, with its edges straightened and sharpened (redraw.cpp). The
+// border repeats, as the game's clamped tiles do. Each original pixel's colour is at the centre of
+// its block.
+enum class Look {
+    Painted,  // lettering with bright rims: the sharpest
+    Glowing,  // the green signs, lit or not: gentler, which keeps their glow
+    Picture,  // icons: gentlest
+};
+constexpr int kRedrawScale = 4;
+Image redraw(const Image& image, Look look);
+
 // Super-xBR (Hyllian's edge-directed 2x pixel-art upscaler, applied until `scale`, a power of two).
 // Edges are found on luma and alpha; every channel is interpolated on premultiplied alpha and
 // clamped to the four pixels around it, so edges do not ring. The border repeats, as the game's

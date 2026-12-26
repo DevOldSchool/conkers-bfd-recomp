@@ -325,7 +325,7 @@ std::shared_ptr<RT64::FileSystem> make_pack(std::span<const uint8_t> rom) {
         const std::vector<uint8_t> rgba = enlarge(glyphs[i], width, height);
         char name[32];
         std::snprintf(name, sizeof(name), "font/glyph_%02zu.png", i);
-        // "half": the shape is centred on the ROM's texels, unlike the sharper menus' Super-xBR.
+        // "half": the shape is centred on the ROM's texels, which the game filters.
         pack->add(name, hash(glyphs[i]), memory_pack::Pack::encode_png(width, height, rgba.data()), "half");
     }
     pack->finish();
