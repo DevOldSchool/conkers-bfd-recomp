@@ -71,7 +71,7 @@ sub-chapters played through it.
 | 43 (0x2B) | MULTIPLAYER |  | MULTI: BEACH | MP Beach |  |
 | 44 (0x2C) | WINDY | POO CABIN, SEWAGE SUCKS | The Poo Cabin | Enter Poo Cabin, Leave Poo Cabin | 0, 6 |
 | 45 (0x2D) | MULTIPLAYER |  | MULTI: TOTAL WAR (WAR and deathmatch) | MP War |  |
-| 46 (0x2E) | HUNGOVER \* |  | A small side scene, entered from scene 41 only (not identified) |  | 41 |
+| 46 (0x2E) | HUNGOVER \* |  | The Pan Handled key room, where Conker learns to use the frying pan |  | 41 |
 | 47 (0x2F) | IT'S WAR | CASUALTY DEPT. | The casualty department | Medical Mayhem | 38 |
 | 48 (0x30) | MULTIPLAYER |  | MULTI: COLORS (WAR and deathmatch) | MP Beach War |  |
 | 49 (0x31) | UGA BUGA | ROCK SOLID | The Rock Solid club | Rock Solid, Rock Solid Roll Rock, Rock Solid Cash, MEET WEASEL BOSS | 2 |

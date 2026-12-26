@@ -87,7 +87,7 @@ jobs:
         run: |
           tools/build_mods.sh
           map="-ffile-prefix-map=$GITHUB_WORKSPACE=."
-          cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=rt64 \
+          cmake -S . -B build/macos -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCONKER_RENDERER=rt64 -DCONKER_SCRIPTED_INPUT=OFF \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_TARGET" -DSDL2_DIR="$GITHUB_WORKSPACE/sdl/prefix/lib/cmake/SDL2" \
             -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map" -DCMAKE_OBJC_FLAGS="$map" -DCMAKE_OBJCXX_FLAGS="$map"
           cmake --build build/macos

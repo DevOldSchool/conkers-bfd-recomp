@@ -82,7 +82,8 @@ extern u8 D_8008FF04;
 // --- cutscenes -----------------------------------------------------------------------------------
 
 // Runs cutscene slot `slot` for a frame; while one plays there, it skips it if L is held and the
-// skip is allowed (func_1501E05C: watched before, or any with the port's SKIP CUTSCENES on).
+// skip is allowed (func_1501E05C: watched before, or with the port's SKIP CUTSCENES on, any but the
+// ending and the game over film).
 void func_1501E400(s32 slot);
 extern u8 D_800C35EA[];
 #define cutscene_playing D_800C35EA  // 1 while a cutscene plays in that slot

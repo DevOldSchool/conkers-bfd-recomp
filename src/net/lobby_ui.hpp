@@ -15,7 +15,8 @@
 // which net/net_play draws in its own display list over the picture, above the memory every machine
 // keeps the same.
 //
-// CONKER_LOBBY_SCRIPT=<file> drives the lobby for tests, a line each: "<ms> <action> [text]", the
+// CONKER_LOBBY_SCRIPT=<file> (test builds only, -DCONKER_SCRIPTED_INPUT=ON) drives the lobby, a line
+// each: "<ms> <action> [text]", the
 // time from the page first opening; actions: name <text>, host [port], join <address or code>,
 // joinlan [host name], ready, start, kick <n>, leave, leavesession, quit, close, open,
 // nomods (RESTART WITHOUT MODS),

@@ -101,6 +101,19 @@ jobs:
           CONKER_REGRESS_DATA: ${{ github.workspace }}/assets/${{ secrets.ASSETS_REGRESS }}
         run: python3 tools/regress.py --jobs 4
 
+      # The build above is as players get it. The same folder then becomes a test build, whose scripted
+      # input must reach a session where the other's must not.
+      - name: No scripted input online
+        working-directory: recomp
+        env:
+          CONKER_ROM: ${{ github.workspace }}/assets/${{ secrets.ASSETS_ROM }}
+        run: |
+          python3 tools/check_scripted_input.py build/host/ConkersBadFurDayRecompiled
+          cp build/host/ConkersBadFurDayRecompiled build/player-build
+          cmake -S . -B build/host -DCONKER_SCRIPTED_INPUT=ON
+          cmake --build build/host
+          python3 tests/online_input.py --player build/player-build --test build/host/ConkersBadFurDayRecompiled
+
       - name: Summary
         if: always()
         working-directory: recomp

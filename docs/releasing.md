@@ -75,6 +75,10 @@ keys. Select only `recompdata/conker-recomp-data/saves` if specifying a folder.
 * Run `tools/build_mods.sh` first. It builds the speedrun mod every package carries, off by default
   (it needs clang with the MIPS target and `ld.lld`, `brew install llvm lld` on a Mac; see
   [modding.md](modding.md)). The packaging scripts refuse a build without it.
+* Package a build without scripted input (`-DCONKER_SCRIPTED_INPUT=OFF`, the default; `ON` is for
+  tests, [diagnostics.md](diagnostics.md)). The packaging scripts, and so the release workflow, look
+  for it in the program before packaging and again in the finished download, and stop if it is there
+  (`tools/check_scripted_input.py`).
 * Attach `tools/source_archive.sh`'s source tarball (the complete source, submodules included, at
   the commit built) to the release beside the packages.
 

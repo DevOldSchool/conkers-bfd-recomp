@@ -54,8 +54,9 @@ std::string describe_threads(uint8_t* rdram);
 recomp_context* thread_waiting_on(uint8_t* rdram, uint32_t queue);
 
 // On the game thread at the start of a frame (see frame_input.cpp): the game as it is now, or empty
-// with the reason when it cannot be taken here (a task still out, say).
-std::vector<uint8_t> save(uint8_t* rdram, recomp_context* ctx, uint32_t frame, std::string* why);
+// with the reason when it cannot be taken here (a task still out, say). `discard`: ask for the renderer to
+// forget its frame buffers (below), which a run that shares the snapshot with no other machine does not need.
+std::vector<uint8_t> save(uint8_t* rdram, recomp_context* ctx, uint32_t frame, std::string* why, bool discard = true);
 
 // The frame a snapshot was taken at (0 if it is not one).
 uint32_t frame_of(const std::vector<uint8_t>& snapshot);

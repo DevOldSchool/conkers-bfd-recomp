@@ -64,6 +64,10 @@ explains how the pieces fit together.
   anywhere; the others need reports that are kept private, so a maintainer runs those, and CI runs
   them all on `main`. A fix that has a case gets a `test_off`
   name, so the case can show it sees the bug.
+* With a US ROM and the headless build, `python3 tools/playthrough.py` checks a sample
+  of the story and local MULTI. Use `python3 tools/playthrough.py all --jobs 3` for every
+  subchapter, the opening and ending, and all seven modes locally and over loopback.
+  See [the route plan and recording instructions](tests/playthrough/README.md).
 * `tools/settings_test.py` changes every setting in the RT64 build and fails on a freeze or crash
   (see [docs/diagnostics.md](docs/diagnostics.md), Window and display). Run it after a change to a
   setting, a menu row or an RT64 patch; a new menu row goes in its lists. CI has no GPU, so it does not

@@ -86,13 +86,23 @@ recompiled functions that called it.
   scene's opening by itself, behind a black screen, so the GAME 1 menu is up
   around VI 65 instead of 3,670. VI numbers in input scripts written for a full
   intro (such as the ones below) are then about 3,600 too late.
-* `CONKER_PRESS_START=<vi>[,<vi>...]` holds Start on controller 1 for 10 VIs
+* **Test builds.** `CONKER_PRESS_START`, `CONKER_PRESS_A`, `CONKER_VIRTUAL_PAD`,
+  `CONKER_LOBBY_SCRIPT` and `CONKER_NET_TEST_INPUT` stand in for a player's own
+  input, which an online session sends like any other. So they exist only in a build configured with
+  `-DCONKER_SCRIPTED_INPUT=ON`, which says so at the start of its log. Any
+  other build, and so every release, does not have the code and ignores them.
+  The packaging scripts refuse a test build (`tools/check_scripted_input.py`),
+  and `tests/online_input.py` plays sessions with both kinds to check it.
+  `CONKER_FRAME_INPUT_REPLAY` works in every build, but only offline.
+  A new way to script input that reaches a session belongs behind the same
+  option, with its variable in the check's list.
+* `CONKER_PRESS_START=<vi>[,<vi>...]` (test builds) holds Start on controller 1 for 10 VIs
   from each listed VI count, on top of any real input. `CONKER_PRESS_A` does
   the same for A, which the null build needs to get into a new game:
   `CONKER_SKIP_INTRO=1 CONKER_PRESS_A=300,600,900,1200,1500` with no save
   reaches the opening cutscene, whose first speech bubbles are up about
   165 s in.
-* `CONKER_VIRTUAL_PAD=<file>[,<file>...]` (RT64 build) attaches an SDL virtual
+* `CONKER_VIRTUAL_PAD=<file>[,<file>...]` (RT64 test build) attaches an SDL virtual
   game controller per file, each driven by its script, so the whole controller
   path can be tested without hardware. They connect in the order given, so the
   first file is controller 1, the second controller 2, and so on. Each line is
@@ -242,7 +252,71 @@ recompiled functions that called it.
   controllers at boot) and with `CONKER_FIXED_STEP=1` on both: a single-player
   recording of 5,960 frames replayed twice matched it in every
   `CONKER_FRAME_LOG` field. Without the fixed step a few slow loading frames
-  are enough to send the replay elsewhere.
+  are enough to send the replay elsewhere. Offline only: a session never plays
+  one, even if it was running when the session began.
+* The [playthrough runner](../tests/playthrough/README.md#cutscene-timing)
+  uses `CONKER_TEST_CUTSCENES=trace` to log script boundaries and skip fades
+  on offline fixed-step runs. In `skip` or `keep` mode, a replay must contain
+  gameplay inputs only. The runner prepares that log. The input cursor and
+  `CONKER_TEST_EXIT_AT` then count gameplay inputs while the frame log still
+  counts every game frame. Offline quick routes can supply
+  `CONKER_TEST_TELEPORTS`, a file of gameplay input number, scene and x y z
+  per line, and optionally the yaw, facing and camera yaw to arrive with. Each
+  placement must be in the current scene during play.
+  While Conker rides Frankie, Frankie moves with him.
+  `CONKER_TEST_CUTS` leaves frames out of a recording, or brings a game in step
+  with one so its recorded input fits. A line holds the first input after the
+  cut, the frames left out and the 64-bit random seed by then. The game's clock
+  and that seed move on. The seed is set after the music has drawn its random
+  numbers for the frame. A second seed after a slash is for the actors. After
+  them can follow the five frame counters and the 26 blink timers, then
+  Conker's health, the camera's words, his movement (speed, turn, stride and
+  state), how far his animation is, the sound queue and voice timers, and the
+  actions he has learned, in the order `CONKER_TEST_POSES` writes them. A dash
+  leaves a word as the game has it. That
+  variable names a file to write each input's scene, position, yaw, facing,
+  camera yaw, seed and those words to during a replay. Everything after
+  the health is ignored where he is more than 80 units from the recording. A story
+  replay is not placed by this: what the actors do depends on how long a room
+  has been loaded, and some wait for a voice clip to end, so both must line up
+  too. To join two recordings, enter the room and wait until as many inputs
+  have passed since it loaded as in the recording.
+  `CONKER_TEST_DEPTH=clear` gives the camera's wall test an empty depth buffer,
+  as it depends on the renderer otherwise. Use it wherever a replay must
+  match between a build with a window and one without.
+  Walking sections in Hungover, Windy and Barn Boys use `CONKER_TEST_WALK`
+  with inclusive first and last gameplay inputs and target x and z per line.
+  This steers the stick toward each target. `CONKER_TEST_KEY_AT` holds the
+  replay cursor at a specified input while ordinary stick and B inputs chase
+  the key. Subtract the logged pursuit length and cutscene lengths when
+  comparing game frames to replay inputs. These controls apply only to
+  offline fixed-step replays with cutscene skipping or keeping enabled.
+  `CONKER_TEST_BEETLES_AT` starts a bounded slingshot aiming interval at
+  a gameplay input in Windy. It steers and presses Z with the slingshot
+  equipped. The runner checks the unlock events and farmyard arrival.
+  `CONKER_TEST_MARVIN_AT` starts three cheese trips 240 gameplay inputs
+  apart. Each holds the cursor for pursuit and return, logging the extra
+  input counts separately. The test fails on a dropped piece or timeout.
+  `CONKER_TEST_PITCHFORK_AT` holds the cursor during the barn fight
+  for at most 3,500 additional inputs. The log reports the remaining hay
+  count, jumps and duration. The follow-up uses the regular replay cursor.
+  `CONKER_TEST_BARRY_AT` specifies the slingshot equip input in the barn.
+  Before that input, bat dives trigger B presses. After it, camera feedback
+  guides the stick and Z presses for up to 640 inputs while Frankie hangs.
+  `CONKER_TEST_BUFF_AT` holds the replay cursor for up to 3,600 gameplay
+  inputs while Conker mounts Frankie and fights the giant haystack.
+  The runner checks the number of mounted attacks and resumes the replay
+  after the transition to Haybot Wars.
+  `CONKER_TEST_HAYBOT_AT` holds the cursor for up to 4,800 gameplay
+  inputs during the three mounted attacks. After the input can follow
+  the first phase to play and the phase to stop before, to fight it in parts.
+  The runner checks each hit sequence and the transition into the flood.
+  `CONKER_TEST_WIRES_AT` takes two comma-separated equip inputs for the
+  lower and upper slingshot pads. The runner checks the shots and compares
+  the six wire actors before and after the climb.
+  For a recording continuation, `CONKER_TEST_CONTINUE=1` with an input
+  log in offline `trace` mode switches back to live controls immediately
+  after the replay ends. The combined input log includes both segments.
 * `CONKER_FIXED_STEP=1` makes every frame step the game logic by the same
   amount, 2 retraces (1 with `CONKER_60FPS=1`), instead of the retraces the
   frame took, so what happens depends on the input and not on how fast the
@@ -272,6 +346,11 @@ recompiled functions that called it.
   32-bit frame number) for a block that differs only now and then. The
   hashes, dumps and watch are taken from one copy of RDRAM, so they agree
   even where another thread is writing.
+* `CONKER_REPLAY_CONTROLS=<folder>` lets the number keys pause an offline
+  fixed-step replay and move between its sub-chapters, named in the folder's
+  `stops.txt` (src/runtime/replay_controls.hpp). `CONKER_REPLAY_KEYS` presses
+  those keys by script. `tools/playthrough.py whole-game` sets both up. See
+  [the playthrough tests](../tests/playthrough/README.md).
 * `CONKER_SNAPSHOT_SAVE=<frame>:<file>` writes a snapshot of the game at
   the start of that frame (src/runtime/snapshot.hpp) and
   `CONKER_SNAPSHOT_LOAD=<file>` puts one in place at frame 3, after which
@@ -399,6 +478,13 @@ guards hold.
   online hashing on the game thread, and the game's frame to frame, each as
   a count, an average and the longest. For finding what holds a slower
   machine under 30 fps; the printing itself is one burst a second.
+* `CONKER_NET_TEST_INPUT=<file>` (headless test build only, made with
+  `-DCONKER_SCRIPTED_INPUT=ON`; it is not in a player's build) takes controller
+  one and its mouse from a frame input log as this machine's local input
+  **before** network delay and merging. It ignores header settings and other ports.
+  After the file ends the machine samples its own input again. Ordinary
+  `CONKER_FRAME_INPUT_REPLAY` remains offline only. See
+  [the playthrough tests](../tests/playthrough/README.md) for the loopback runner.
 * **Forcing trouble.** `CONKER_NET_TEST_DESYNC=<frame>` changes the byte at
   0x80200000 then (the host drops that peer as out of sync).
   `CONKER_NET_TEST_HANG=<frame>[:<seconds>]` stops a peer's game for a while
@@ -474,7 +560,7 @@ guards hold.
   in for a stranger without an address alias: a PROBE or HELLO from it gets no
   answer at all.
 * **The lobby** (src/net/lobby_ui.hpp, src/net/net_lobby.hpp): `--net-lobby`
-  opens its page at boot. `CONKER_LOBBY_SCRIPT=<file>` drives it, a line each,
+  opens its page at boot. `CONKER_LOBBY_SCRIPT=<file>` (test builds) drives it, a line each,
   `<ms> <action> [text]` from the page opening: `name`, `host [port]`, `join
   <address or code>`, `joinlan [host name]` (the LAN list's JOIN for that
   game, waiting until the list shows it), `ready`, `start`, `kick <n>` (the

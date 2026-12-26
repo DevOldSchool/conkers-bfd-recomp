@@ -31,6 +31,8 @@ if [ ! -f "$exe" ]; then
     echo "no $exe: build the RT64 renderer for Windows first" >&2
     exit 1
 fi
+# A test build takes scripted input online: never for players.
+python3 "$here/tools/check_scripted_input.py" "$exe"
 # What is handed out names no folder of whoever built it (cross_build.sh builds with CONKER_HIDE_PATHS;
 # a build configured by hand needs it too). A CI runner's home is nobody's.
 if [ -z "${CI:-}" ]; then

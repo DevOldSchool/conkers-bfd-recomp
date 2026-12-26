@@ -328,7 +328,7 @@ std::string describe_threads(uint8_t* rdram) {
     return out;
 }
 
-std::vector<uint8_t> save(uint8_t* rdram, recomp_context* ctx, uint32_t frame, std::string* why) {
+std::vector<uint8_t> save(uint8_t* rdram, recomp_context* ctx, uint32_t frame, std::string* why, bool discard) {
     std::vector<Thread> threads;
     {
         std::lock_guard lock(g_threads_mutex);
@@ -383,7 +383,9 @@ std::vector<uint8_t> save(uint8_t* rdram, recomp_context* ctx, uint32_t frame, s
         w.blob(std::vector<uint8_t>(field.name.begin(), field.name.end()));
         w.blob(field.save());
     }
-    request_framebuffer_discard();
+    if (discard) {
+        request_framebuffer_discard();
+    }
     return std::move(w.data);
 }
 

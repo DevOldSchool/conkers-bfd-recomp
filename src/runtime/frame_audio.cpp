@@ -217,6 +217,9 @@ extern "C" void conker_audio_thread_message(uint8_t* /*rdram*/, recomp_context* 
     }
 }
 
+uint32_t conker::frame_input::queued_samples() { return static_cast<uint32_t>(g_queued); }
+void conker::frame_input::set_queued_samples(uint32_t samples) { g_queued = samples & 0xFFFFF; }
+
 // func_800095A0, where it has read the audio still queued (bytes, in $v1): under the fixed step,
 // the model's instead, and the model counts the frame this choice makes.
 extern "C" void conker_audio_queued(uint8_t* rdram, recomp_context* ctx) {

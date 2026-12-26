@@ -259,6 +259,27 @@ func = "func_1501905C"
 before_vram = 0x1501905C
 text = "{ void conker_frame_input_begin(uint8_t*, recomp_context*); conker_frame_input_begin(rdram, ctx); }"
 
+# The end of the same function. The music has picked its next pattern by then, with the gameplay's random
+# numbers, and nobody has thought yet: where the story replays set and log the random seed.
+[[patches.hook]]
+func = "func_1501905C"
+before_vram = 0x15019120
+text = "{ void conker_frame_input_settled(uint8_t*); conker_frame_input_settled(rdram); }"
+
+# Just before the characters take their turn: the second place a story replay sets and logs the seed, as more
+# random numbers are drawn in between on some frames.
+[[patches.hook]]
+func = "func_15018DFC"
+before_vram = 0x15018DFC
+text = "{ void conker_frame_input_actors(uint8_t*); conker_frame_input_actors(rdram); }"
+
+# Where the camera reads the last picture's depth to keep off the walls. A story replay can give it an
+# empty line, as the build that draws nothing does.
+[[patches.hook]]
+func = "func_1512B1B8"
+before_vram = 0x1512B1B8
+text = "{ void conker_frame_input_camera_depth(uint8_t*, uint32_t); conker_frame_input_camera_depth(rdram, (uint32_t)ctx->r4); }"
+
 [[patches.hook]]
 func = "func_15019F20"
 before_vram = 0x15019F20
