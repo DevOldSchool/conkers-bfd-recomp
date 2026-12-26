@@ -35,7 +35,8 @@ struct SDL_Window;
 
 namespace conker::lobby_ui {
 
-// The game's window, once made (main thread): loads the script, and opens the page for --net-lobby.
+// The game's window, once made (main thread): loads the script. The page --net-lobby asks for is opened
+// by update(), once the game runs.
 void set_window(SDL_Window* window);
 
 void open();
@@ -45,7 +46,7 @@ bool is_open();
 // Every SDL event, on the main thread; true if the page used it (keys while it is open).
 bool handle_event(const SDL_Event& event);
 
-// On the main thread, often: the script, the clipboard and the keyboard's text input.
+// On the main thread, often: --net-lobby's page, the script, the clipboard and the keyboard's text input.
 void update();
 
 // Once a frame on the game thread, from the debug menu's tick (on every screen, before the screen's

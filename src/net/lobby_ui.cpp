@@ -1,5 +1,6 @@
 // The ONLINE lobby's page; see lobby_ui.hpp.
 #include "net/lobby_ui.hpp"
+#include "runtime/frame_input.hpp"
 
 #include <SDL.h>
 
@@ -101,6 +102,7 @@ std::atomic<bool> g_typing{false};  // a text field is being edited (the main th
 std::atomic<uint64_t> g_opened_at{0};
 
 SDL_Window* g_window = nullptr;
+bool g_open_at_boot = false;  // main thread: --net-lobby's page, not opened yet
 
 #if CONKER_SCRIPTED_INPUT
 // CONKER_LOBBY_SCRIPT.
@@ -854,9 +856,9 @@ void set_window(SDL_Window* window) {
 #if CONKER_SCRIPTED_INPUT
     load_script();
 #endif
-    if (conker::net::lobby_at_boot()) {
-        open();
-    }
+    // Opened by update(), once the game runs: hosts on the network answer within milliseconds, and an
+    // answer compares the mods, which are not known until the game has loaded them (mods_text).
+    g_open_at_boot = conker::net::lobby_at_boot();
 }
 
 void open() {
@@ -969,6 +971,10 @@ bool handle_event(const SDL_Event& event) {
 }
 
 void update() {
+    if (g_open_at_boot && conker::frame_input::current().frame != 0) {
+        g_open_at_boot = false;
+        open();
+    }
 #if CONKER_SCRIPTED_INPUT
     if (!g_script.empty() && g_opened_at.load() != 0) {
         run_script();
