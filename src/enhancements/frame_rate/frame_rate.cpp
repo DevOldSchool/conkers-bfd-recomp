@@ -474,6 +474,38 @@ extern "C" int conker_60fps_script_miss(uint8_t* rdram, gpr args, gpr script, gp
     return 0;
 }
 
+// The match scripts serve two sides on alternate frames with "turn = 1 - turn": Total War's gas
+// canisters, the flags of Colors, and half of the bots at a time. A turn also counts down that
+// side's waits. The countdowns only move on every second frame at 60 fps, which was always the same
+// side's turn: a canister stayed away until a late frame swapped the turns, and half of the bots'
+// waits stood still while the others' ran at double speed. Change turns on the 30 Hz steps only, so
+// each side gets both halves of a step. Called after the subtraction, with its result.
+struct ScriptTurn {
+    uint16_t task;      // the script's task number, the low ten bits of its first halfword
+    uint16_t store;     // offset of the instruction after the subtraction, "turn = result"
+    uint16_t variable;  // the turn
+};
+constexpr ScriptTurn kScriptTurns[] = {
+    {183, 0x0CB4, 0x1EC0}, {184, 0x06DE, 0x1EC0}, {185, 0x0A2A, 0x1EC0}, // bots
+    {186, 0x0E54, 0x1ED8}, {186, 0x4290, 0x1FE0},                        // Total War: bots, canisters
+    {187, 0x102C, 0x1ED8}, {187, 0x41E0, 0x2064},                        // Colors: bots, flags
+    {189, 0x07B8, 0x1ED8}, {190, 0x0C26, 0x1ED8},                        // bots
+};
+
+extern "C" void conker_60fps_script_turn(uint8_t* rdram, gpr script, gpr cursor, gpr* result) {
+    if (conker::frame_rate::thirty_hz_step(rdram)) {
+        return;
+    }
+    const uint16_t task = MEM_HU(0, script) & 0x3FF;
+    for (const ScriptTurn& turn : kScriptTurns) {
+        if (turn.task == task && cursor - script == turn.store && MEM_HU(0, cursor) == 0x200E &&
+            MEM_HU(2, cursor) == turn.variable && !conker::test_off("60fps_script_turns")) {
+            *result = static_cast<gpr>(1 - static_cast<int32_t>(*result)); // the turn as it was
+            return;
+        }
+    }
+}
+
 // The jal at 0x150AE198 sets ra to 0x150AE1A0. The skipped path keeps the
 // interpreter's return address. Observe both before the game restores ra.
 extern "C" void conker_script_roll_log(uint8_t* rdram, recomp_context* ctx) {

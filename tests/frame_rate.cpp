@@ -42,6 +42,39 @@ int main() {
         }
     }
 
+    // Two sides on alternate frames, each counting down its own wait: both must reach the end after
+    // as long as at 30 fps. The turn changes before the countdown for canisters, as in the script.
+    const gpr turn_store = script + 0x4290;
+    MEM_H(0, script) = 0x1000 | 186;
+    MEM_H(0, turn_store) = 0x200E;
+    MEM_H(2, turn_store) = 0x1FE0;
+    settings().smooth = false;
+    online = false;
+    for (bool sixty : {false, true}) for (int first : {0, 1}) {
+        settings().sixty = sixty;
+        MEM_W(0, kseg0(kFrameTicks)) = sixty ? 1 : 2;
+        int turn = 0;
+        int counted[2] = {0, 0};
+        const int frames = sixty ? 240 : 120; // four seconds
+        for (int frame = 0; frame < frames; ++frame) {
+            const int step = sixty ? (frame + first) & 1 : 1;
+            MEM_B(0, kseg0(kHalfSteps)) = step;
+            gpr result = 1 - turn;
+            conker_60fps_script_turn(rdram, script, turn_store, &result);
+            turn = static_cast<int>(result);
+            counted[turn] += step;
+        }
+        assert(counted[0] == 60 && counted[1] == 60);
+    }
+    // Any other subtraction or script is left alone.
+    MEM_B(0, kseg0(kHalfSteps)) = 0;
+    for (gpr store : {turn_store + 2, turn_store}) {
+        MEM_H(0, script) = store == turn_store ? 188 : 186;
+        gpr result = 1;
+        conker_60fps_script_turn(rdram, script, store, &result);
+        assert(result == 1);
+    }
+
     // Restore the slot between the paired samples. A 30 fps draw must
     // leave the saved flags alone, and a new pair must replace them.
     settings().sixty = true;
