@@ -55,12 +55,12 @@ constexpr uint32_t kFrameDelta = 0x800BE9A4;    // D_800BE9A4: the same as a flo
 constexpr uint32_t kScene = 0x800BE9F0;         // D_800BE9F0
 constexpr uint32_t kPlayerObject = 0x80088720;  // D_80088720: Conker's object, position at +0x14
 
-// --- settings: the OPTIONS page's FRAME RATE row, kept in conker-recomp-data/frame_rate.cfg --------
-// "fps=<30|60>" and "smooth=<0|1>"; the original 30 fps without smoothing unless the file says
+// --- settings: the GRAPHICS page's last two rows, kept in conker-recomp-data/frame_rate.cfg --------
+// "fps=<30|60>" and "smooth=<0|1>"; the original 30 fps without frame interpolation unless the file says
 // otherwise (not every machine holds 60).
 // CONKER_60FPS and CONKER_SMOOTH (0 or 1) override them for one run, and CONKER_REFRESH (see the
-// renderer) turns smoothing on. The debug menu's switches change them until the game is closed;
-// only the row saves them.
+// renderer) turns interpolation on. The debug menu's switches change them until the game is closed;
+// only the rows save them.
 struct Settings {
     std::atomic<bool> sixty{false};
     std::atomic<bool> smooth{false};
@@ -602,16 +602,14 @@ bool conker::frame_rate::sixty_fps() { return enabled(); }
 
 bool conker::frame_rate::smooth() { return settings().smooth.load(std::memory_order_relaxed); }
 
-conker::frame_rate::Choice conker::frame_rate::choice() {
-    if (!enabled()) {
-        return smooth() ? Choice::ThirtySmooth : Choice::Thirty;
-    }
-    return smooth() ? Choice::SixtySmooth : Choice::Sixty;
+void conker::frame_rate::request_sixty_fps(bool on) {
+    settings().sixty.store(on);
+    std::printf("[conker] frame rate: %d fps\n", on ? 60 : 30);
+    save_settings();
 }
 
-void conker::frame_rate::request_choice(Choice choice) {
-    settings().sixty.store(choice == Choice::Sixty || choice == Choice::SixtySmooth);
-    settings().smooth.store(choice == Choice::SixtySmooth || choice == Choice::ThirtySmooth);
+void conker::frame_rate::request_smooth(bool on) {
+    settings().smooth.store(on);
     save_settings();
 }
 
@@ -619,8 +617,8 @@ nlohmann::json conker::status::frame_rate() {
     return enhancement("frame_rate", "60 fps", enabled(), "CONKER_60FPS");
 }
 
-nlohmann::json conker::status::smooth_motion() {
-    return enhancement("smooth_motion", "Smooth motion (frame interpolation)", conker::frame_rate::smooth(),
+nlohmann::json conker::status::frame_interpolation() {
+    return enhancement("frame_interpolation", "Frame interpolation", conker::frame_rate::smooth(),
                        "CONKER_SMOOTH");
 }
 
@@ -631,6 +629,6 @@ conker::switches::Switch conker::switches::frame_rate() {
 }
 
 // Only this machine's pictures: never part of an online host's settings.
-conker::switches::Switch conker::switches::smooth_motion() {
-    return {"SMOOTH MOTION", conker::frame_rate::smooth, [](bool on) { settings().smooth.store(on); }, true};
+conker::switches::Switch conker::switches::frame_interpolation() {
+    return {"FRAME INTERPOLATION", conker::frame_rate::smooth, [](bool on) { settings().smooth.store(on); }, true};
 }

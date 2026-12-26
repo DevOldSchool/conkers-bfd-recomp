@@ -1,0 +1,50 @@
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -125,7 +125,7 @@
+         framebufferRenderer->updateMultisampling();
+     }
+ 
+-    void WorkloadQueue::threadConfigurationUpdate(hlslpp::uint2 viFbSize, WorkloadConfiguration &workloadConfig) {
++    void WorkloadQueue::threadConfigurationUpdate(hlslpp::uint2 viFbSize, uint64_t workloadPresentId, WorkloadConfiguration &workloadConfig) {
+         const std::scoped_lock lock(ext.sharedResources->configurationMutex);
+         const bool sizeChanged = ext.sharedResources->swapChainSizeChanged;
+         ext.sharedResources->swapChainSizeChanged = false;
+@@ -272,11 +272,15 @@
+         const bool sizeDependentTargets = (sizeConfig.resolution != UserConfiguration::Resolution::Manual) || (sizeConfig.aspectRatio == UserConfiguration::AspectRatio::Expand);
+         if (ext.sharedResources->fbConfigChanged || ext.sharedResources->fbForgetAll || (sizeChanged && sizeDependentTargets)) {
+             {
+-                // Wait until the other queue has stopped using the interpolated color targets.
++                // Wait until the other queue has stopped using the interpolated color targets. If no present event has
++                // arrived since the previous workload, nothing will ever present that workload's frames and waiting for
++                // them would never end: the last frames that can still be in use are those in the other set of counters.
+                 std::unique_lock<std::mutex> interpolatedLock(ext.sharedResources->interpolatedMutex);
+-                InterpolatedFrameCounters &curFrameCounters = ext.sharedResources->interpolatedFrames[ext.sharedResources->interpolatedFramesIndex];
++                const bool previousPresented = (lastPresentId != workloadPresentId);
++                const uint32_t countersIndex = ext.sharedResources->interpolatedFramesIndex ^ (previousPresented ? 0 : 1);
++                const InterpolatedFrameCounters &frameCounters = ext.sharedResources->interpolatedFrames[countersIndex];
+                 ext.sharedResources->interpolatedCondition.wait(interpolatedLock, [&]() {
+-                    return curFrameCounters.presented >= curFrameCounters.available;
++                    return frameCounters.presented >= frameCounters.available;
+                 });
+             }
+ 
+@@ -950,7 +954,7 @@
+ 
+                 ElapsedTimer workloadTimer;
+                 workloadProfiler.start();
+-                threadConfigurationUpdate(workload.viFbSize, workloadConfig);
++                threadConfigurationUpdate(workload.viFbSize, workload.presentId, workloadConfig);
+ 
+                 // FIXME: This is a very hacky way to find out if we need to advance the frame if the workload was paused for the first time.
+                 if (!workload.paused || (!gameFrames[curFrameIndex].workloads.empty() && (gameFrames[curFrameIndex].workloads[0] != (uint32_t)processCursor))) {
+--- a/src/hle/rt64_workload_queue.h
++++ b/src/hle/rt64_workload_queue.h
+@@ -112,7 +112,7 @@
+         void waitForWorkloadId(uint64_t waitId);
+         void setup(const External &ext);
+         void updateMultisampling();
+-        void threadConfigurationUpdate(hlslpp::uint2 viFbSize, WorkloadConfiguration &workloadConfig);
++        void threadConfigurationUpdate(hlslpp::uint2 viFbSize, uint64_t workloadPresentId, WorkloadConfiguration &workloadConfig);
+         void threadConfigurationValidate();
+         void threadRenderFrame(GameFrame &curFrame, const GameFrame &prevFrame, const WorkloadConfiguration &workloadConfig,
+             const DebuggerRenderer &debuggerRenderer, const DebuggerCamera &debuggerCamera, float curFrameWeight, float prevFrameWeight,

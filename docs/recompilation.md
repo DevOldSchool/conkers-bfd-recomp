@@ -427,6 +427,12 @@ Picture:
   draws rects at their exact edges, also smooths a texture pack's picture when
   it is drawn smaller than its own size. The new-game credit cards use it
   (`src/fixes/opening_zoom.cpp`), whose thin gold lines shimmered as they grew.
+* `rt64-config-wait.patch`: changing the anti-aliasing, resolution or another setting that remakes the
+  frame buffers could freeze the game for good with frame interpolation on. The workload thread waited
+  for the previous workload's interpolated pictures to be shown while holding the configuration lock;
+  when two workloads came with no present between them, the only present left was itself waiting for the
+  new workload. It then waits for the pictures of the present before, the only ones that can still be in
+  use. `tools/settings_test.py graphics` finds it.
 
 Building and platforms:
 

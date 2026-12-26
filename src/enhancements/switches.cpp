@@ -43,7 +43,7 @@ std::vector<Switch> all() {
         slow_zoom_aim(),
         pad_buttons(),
         frame_rate(),
-        smooth_motion(),
+        frame_interpolation(),
         my_view(),
         uncensored(),
     };
