@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace conker::display {
@@ -21,8 +22,7 @@ namespace {
 std::atomic<int> g_current{static_cast<int>(Mode::Fullscreen)};
 std::atomic<int> g_window_scale{0};  // 0 until set_limits: the largest that fits
 std::atomic<int> g_screen_scale{0};  // 0: the largest
-std::atomic<bool> g_window_wide{false};
-std::atomic<bool> g_screen_wide{true};
+std::atomic<bool> g_wide{true};
 std::atomic<int> g_window_max{kMinScale};
 std::atomic<int> g_wide_window_max{kMinScale};
 std::atomic<int> g_screen_max{kMinScale};
@@ -45,8 +45,7 @@ std::atomic<float> g_rendered_aspect{float(kPictureWidth) / kPictureHeight};
 std::mutex g_save_mutex;
 // keep_saved_picture: the widescreen and sharp settings save() writes in place of this run's.
 std::atomic<bool> g_keep_saved{false};
-bool g_saved_window_wide = false;
-bool g_saved_screen_wide = true;
+bool g_saved_wide = true;
 bool g_saved_sharp = true;
 
 // Next to the saves, under the working directory (see main.cpp).
@@ -64,22 +63,20 @@ bool parse_mode(const std::string& text, Mode* mode) {
     return false;
 }
 
-// display.cfg holds "mode=<name>", "window_scale=<n>", "screen_scale=<n>", "window_widescreen=<0|1>",
-// "screen_widescreen=<0|1>", "sharp=<0|1>", "antialiasing=<1|2|4|8>" (only once chosen),
+// display.cfg holds "mode=<name>", "window_scale=<n>", "screen_scale=<n>", "widescreen=<0|1>",
+// "sharp=<0|1>", "antialiasing=<1|2|4|8>" (only once chosen),
 // "supersampling=<0|1>", "sharp_distance=<0|1>" (DISTANT DETAIL) and "texture_packs=<0|1>" lines; a
 // scale of 0 is the largest.
 void save() {
     std::lock_guard lock(g_save_mutex);
     const bool keep = g_keep_saved.load();
-    const bool window_wide = keep ? g_saved_window_wide : g_window_wide.load();
-    const bool screen_wide = keep ? g_saved_screen_wide : g_screen_wide.load();
+    const bool wide = keep ? g_saved_wide : g_wide.load();
     const bool sharp = keep ? g_saved_sharp : g_sharp.load();
     std::ofstream file(config_path());
     file << "mode=" << name(current()) << '\n'
          << "window_scale=" << g_window_scale.load() << '\n'
          << "screen_scale=" << g_screen_scale.load() << '\n'
-         << "window_widescreen=" << (window_wide ? 1 : 0) << '\n'
-         << "screen_widescreen=" << (screen_wide ? 1 : 0) << '\n'
+         << "widescreen=" << (wide ? 1 : 0) << '\n'
          << "sharp=" << (sharp ? 1 : 0) << '\n';
     // Left out until the player chooses, so the default can follow the GPU (and a better default
     // in a later version reaches everyone who never chose).
@@ -107,8 +104,12 @@ const char* name(Mode mode) {
 
 Mode startup_mode() {
     Mode mode = Mode::Fullscreen;
+    // A file from before the window and the screen shared one setting: the shape of the mode it was left in.
+    std::optional<bool> wide, old_window_wide, old_screen_wide;
+    bool line_ended = true;
     std::ifstream file(config_path());
     for (std::string line; std::getline(file, line);) {
+        line_ended = !file.eof();
         const auto [key, value] = conker::config_line(line, "mode");
         if (key == "mode") {
             if (!parse_mode(value, &mode)) {
@@ -118,10 +119,12 @@ Mode startup_mode() {
             g_window_scale.store(std::atoi(value.c_str()));
         } else if (key == "screen_scale") {
             g_screen_scale.store(std::atoi(value.c_str()));
+        } else if (key == "widescreen") {
+            wide = std::atoi(value.c_str()) != 0;
         } else if (key == "window_widescreen") {
-            g_window_wide.store(std::atoi(value.c_str()) != 0);
+            old_window_wide = std::atoi(value.c_str()) != 0;
         } else if (key == "screen_widescreen") {
-            g_screen_wide.store(std::atoi(value.c_str()) != 0);
+            old_screen_wide = std::atoi(value.c_str()) != 0;
         } else if (key == "sharp") {
             g_sharp.store(std::atoi(value.c_str()) != 0);
         } else if (key == "antialiasing") {
@@ -135,6 +138,15 @@ Mode startup_mode() {
             g_texture_packs.store(std::atoi(value.c_str()) != 0);
         }
     }
+    file.close();
+    if (!wide) {
+        wide = mode == Mode::Windowed ? old_window_wide : old_screen_wide;
+        if (wide) {
+            // Written at once: RecompLauncher shows the setting from this line.
+            std::ofstream(config_path(), std::ios::app) << (line_ended ? "" : "\n") << "widescreen=" << (*wide ? 1 : 0) << '\n';
+        }
+    }
+    g_wide.store(wide.value_or(true));
     // SUPERSAMPLING comes with 4X, or the most below it the GPU can draw with (set_antialiasing_supported).
     // RecompLauncher writes only the supersampling line, so the count beside it is from the choice before.
     if (g_supersampling.load() && g_antialiasing.load() != 0) {
@@ -180,19 +192,19 @@ void set_limits(const Limits& limits) {
 int display_width() { return g_screen_width.load(); }
 int display_height() { return g_screen_height.load(); }
 
-int window_max() { return (widescreen(Mode::Windowed) ? g_wide_window_max : g_window_max).load(); }
-int screen_max() { return (widescreen(Mode::Fullscreen) ? g_wide_screen_max : g_screen_max).load(); }
+int window_max() { return (widescreen() ? g_wide_window_max : g_window_max).load(); }
+int screen_max() { return (widescreen() ? g_wide_screen_max : g_screen_max).load(); }
 
-bool widescreen(Mode mode) { return (mode == Mode::Windowed ? g_window_wide : g_screen_wide).load(); }
+bool widescreen() { return g_wide.load(); }
 
 int window_picture_width(int scale) {
-    return (widescreen(Mode::Windowed) ? kWidePictureWidth : kPictureWidth) * scale;
+    return (widescreen() ? kWidePictureWidth : kPictureWidth) * scale;
 }
 
 int screen_picture_width(int scale) {
     const int width = g_screen_width.load();
     const int height = g_screen_height.load();
-    if (!widescreen(Mode::Fullscreen) || width <= 0 || height <= 0) {
+    if (!widescreen() || width <= 0 || height <= 0) {
         return kPictureWidth * scale;
     }
     // RT64 widens the picture to the screen's shape, never narrower than 4:3.
@@ -233,14 +245,13 @@ void request_screen_scale(int scale) {
     save();
 }
 
-void request_widescreen(Mode mode, bool widescreen) {
-    if ((mode == Mode::Windowed ? g_window_wide : g_screen_wide).exchange(widescreen) == widescreen) {
+void request_widescreen(bool widescreen) {
+    if (g_wide.exchange(widescreen) == widescreen) {
         return;
     }
-    std::printf("[conker] %s picture: %s\n", mode == Mode::Windowed ? "window" : "screen",
-                widescreen ? "widescreen" : "4:3");
+    std::printf("[conker] picture: %s\n", widescreen ? "widescreen" : "4:3");
     save();
-    if (mode == Mode::Windowed && current() == Mode::Windowed) {
+    if (current() == Mode::Windowed) {
         g_requested.store(true);  // the window takes the new shape; covering the screen, only RT64 changes
     }
 }
@@ -321,24 +332,21 @@ void keep_saved_picture() {
     if (g_keep_saved.exchange(true)) {
         return;
     }
-    g_saved_window_wide = g_window_wide.load();
-    g_saved_screen_wide = g_screen_wide.load();
+    g_saved_wide = g_wide.load();
     g_saved_sharp = g_sharp.load();
 }
 
 void release_saved_picture() {
-    bool window_wide, screen_wide, sharp_on;
+    bool wide, sharp_on;
     {
         std::lock_guard lock(g_save_mutex);
         if (!g_keep_saved.exchange(false)) {
             return;
         }
-        window_wide = g_saved_window_wide;
-        screen_wide = g_saved_screen_wide;
+        wide = g_saved_wide;
         sharp_on = g_saved_sharp;
     }
-    request_widescreen(Mode::Windowed, window_wide);
-    request_widescreen(Mode::Fullscreen, screen_wide);
+    request_widescreen(wide);
     request_sharp(sharp_on);
 }
 

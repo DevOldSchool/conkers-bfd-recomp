@@ -533,7 +533,7 @@ extern "C" void conker_display_options_begin(uint8_t* rdram, recomp_context* ctx
     g_shown_mode = static_cast<int8_t>(mode);
     borrow(rdram, g_mode_row, g_shown_mode, {"WINDOWED", "BORDERLESS", "FULL SCREEN"});
 
-    g_shown_shape = conker::display::widescreen(mode) ? 1 : 0;
+    g_shown_shape = conker::display::widescreen() ? 1 : 0;
     borrow(rdram, g_shape_row, g_shown_shape, {"4:3", "WIDESCREEN"});
 
     list_scales(mode);
@@ -654,7 +654,7 @@ extern "C" void conker_display_options_end(uint8_t* rdram, recomp_context* /*ctx
     } else if (mode != g_shown_mode && mode >= 0 && mode < conker::display::kModeCount) {
         conker::display::request(static_cast<Mode>(mode));
     } else if (shape != g_shown_shape) {
-        conker::display::request_widescreen(static_cast<Mode>(g_shown_mode), shape == 1);
+        conker::display::request_widescreen(shape == 1);
     } else if (step != 0 && g_scales.size() > 1) {
         const int scale = g_scales[static_cast<size_t>(wrap(g_scale_index + (step > 0 ? 1 : -1)))];
         if (static_cast<Mode>(g_shown_mode) == Mode::Windowed) {

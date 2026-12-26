@@ -1015,7 +1015,7 @@ private:
         const bool windowed = mode == conker::display::Mode::Windowed;
         const int scale = windowed ? conker::display::window_scale() : conker::display::screen_scale();
         const bool native = !conker::display::fill(mode);
-        const bool wide = conker::display::widescreen(mode);
+        const bool wide = conker::display::widescreen();
         const bool supersample = conker::display::supersampling();
         if (scale == applied_scale_ && native == applied_native_ && wide == applied_wide_ &&
             supersample == applied_supersample_) {

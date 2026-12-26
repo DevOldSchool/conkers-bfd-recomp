@@ -35,9 +35,10 @@ below; B goes back to OPTIONS.
   (384x216 for each multiple), and covering the screen the picture takes the
   display's own shape (16:9, 16:10 or ultrawide). The HUD and menus stay in
   the middle, and the circle wipe that opens and closes a scene covers the
-  whole width. Covering the screen is widescreen by default; a window is 4:3
-  by default, as on an N64. The game decides what to draw for the widened
-  view too, so the level, props and characters at the sides are not left
+  whole width. It is one setting for the window and the full screen,
+  widescreen by default (a `display.cfg` from before, with one for each,
+  keeps the shape of the mode it was left in). The game decides what to draw
+  for the widened view too, so the level, props and characters at the sides are not left
   out as they were past the edges of its 4:3 view
   (`CONKER_WIDESCREEN_CULLING=0` keeps the 4:3 choice); the tiled sky gets
   vertex buffers big enough for the extra tiles. The metal frame of the
@@ -286,7 +287,7 @@ button. Up and down choose a row, A or left and right change it, B goes back:
   * DISTANT DETAIL: the GRAPHICS page's row of that name, ON or OFF.
 * ENHANCEMENTS: every enhancement that can be switched while the game
   runs, each ON or OFF, starting as its `CONKER_*` variable set it: SHARP
-  TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),
+  TEXT (the sharper text and menus), WIDESCREEN,
   WIDESCREEN CULLING, SKIP INTRO, SKIP CUTSCENES, PAUSE SAVE AND LOAD, EXIT
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
   DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the

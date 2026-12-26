@@ -109,7 +109,7 @@ nlohmann::json settings() {
     return {
         {"display",
          {{"mode", conker::display::name(mode)},
-          {"widescreen", conker::display::widescreen(mode)},
+          {"widescreen", conker::display::widescreen()},
           {"scale", scale},
           {"width", width},
           {"height", conker::display::kPictureHeight * scale},

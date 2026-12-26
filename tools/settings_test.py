@@ -47,7 +47,7 @@ BAD_LINES = re.compile(r"main thread stuck|GPU fault|heap check: .*corrupt|Asser
 DEBUG_VIEW = [("SHOW FPS", 2), ("SHOW POSITION", 2), ("INSPECT", 2), ("FREE CAMERA", 2), ("AA", 5), ("PACKS", 2),
               ("DISTANT DETAIL", 2)]
 # The GRAPHICS page's rows after the display mode, and what the log says when one changes.
-GRAPHICS = [("4:3 / WIDESCREEN", 2, r"window picture: "), ("resolution", 2, r"window scale: "),
+GRAPHICS = [("4:3 / WIDESCREEN", 2, r"\] picture: "), ("resolution", 2, r"window scale: "),
             ("ANTIALIASING", 5, r"supersampling: on"), ("SHARP TEXT", 2, r"sharper text and menus: "),
             ("DISTANT DETAIL", 2, r"distant detail: "), ("TEXTURE PACKS", 2, r"texture packs: "),
             ("FRAME RATE", 2, r"frame rate: "), ("FRAME INTERPOLATION", 2, r"frame interpolation off")]

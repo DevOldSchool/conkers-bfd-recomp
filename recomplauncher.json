@@ -91,25 +91,14 @@
       ]
     },
     {
-      "id": "window_widescreen",
-      "label": "Windowed Widescreen",
+      "id": "widescreen",
+      "label": "Widescreen",
       "group": "Graphics",
       "in": "display",
-      "defaults": { "window_widescreen": "0" },
+      "defaults": { "widescreen": "1" },
       "choices": [
-        { "label": "Off", "set": { "window_widescreen": "0" } },
-        { "label": "On", "set": { "window_widescreen": "1" } }
-      ]
-    },
-    {
-      "id": "screen_widescreen",
-      "label": "Fullscreen Widescreen",
-      "group": "Graphics",
-      "in": "display",
-      "defaults": { "screen_widescreen": "1" },
-      "choices": [
-        { "label": "Off", "set": { "screen_widescreen": "0" } },
-        { "label": "On", "set": { "screen_widescreen": "1" } }
+        { "label": "Off", "set": { "widescreen": "0" } },
+        { "label": "On", "set": { "widescreen": "1" } }
       ]
     },
     {
