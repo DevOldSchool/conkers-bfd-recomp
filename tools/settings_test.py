@@ -45,11 +45,11 @@ BAD_LINES = re.compile(r"main thread stuck|GPU fault|heap check: .*corrupt|Asser
 
 # The DEBUG VIEW page: each row's name in the log, and the presses that take it through its values and back.
 DEBUG_VIEW = [("SHOW FPS", 2), ("SHOW POSITION", 2), ("INSPECT", 2), ("FREE CAMERA", 2), ("AA", 5), ("PACKS", 2),
-              ("SHARP DISTANCE", 2)]
+              ("DISTANT DETAIL", 2)]
 # The GRAPHICS page's rows after the display mode, and what the log says when one changes.
-GRAPHICS = [("4:3 / WIDESCREEN", 2, r"window picture: "), ("resolution", 2, r"window scale: "),
+GRAPHICS = [("4:3 / WIDESCREEN", 2, r"\] picture: "), ("resolution", 2, r"window scale: "),
             ("ANTIALIASING", 5, r"supersampling: on"), ("SHARP TEXT", 2, r"sharper text and menus: "),
-            ("SHARP DISTANCE", 2, r"sharp distance: "), ("TEXTURE PACKS", 2, r"texture packs: "),
+            ("DISTANT DETAIL", 2, r"distant detail: "), ("TEXTURE PACKS", 2, r"texture packs: "),
             ("FRAME RATE", 2, r"frame rate: "), ("FRAME INTERPOLATION", 2, r"frame interpolation off")]
 # The CONTROLS page's rows before the button mappings, with what the log says ({n} the controller).
 CONTROLS = [("INVERT AIM", r"controller {n}: invert aim"), ("INVERT CAMERA", r"controller {n}: invert camera"),

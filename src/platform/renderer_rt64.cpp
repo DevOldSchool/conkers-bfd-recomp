@@ -730,7 +730,12 @@ public:
         const uint32_t copies = conker::display::frame_copy_count();
         tasks_without_copy_ = copies != seen_copies_ ? 0 : tasks_without_copy_ + 1;
         seen_copies_ = copies;
-        update_packs();
+        // See conker::display::distant_detail: a pack's smaller levels are made when it first loads
+        // with the setting on, and kept, so that later switches only change the sampler.
+        const bool mips = conker::display::distant_detail();
+        const bool prepare_mips = mips && !app_->textureCache->preparePNGMipmaps.exchange(true);
+        app_->textureCache->usePNGMipmaps.store(mips);
+        update_packs(prepare_mips);
         if (widen_font_rects_) {
             widen_font_rects(memory, task_list);
         }
@@ -928,9 +933,9 @@ private:
     // the new sample count (as its own inspector does), waiting for its queues to go idle first, so
     // this runs where updateScreen does; the frame buffers start again empty, like a new resolution.
     int applied_samples_ = 1;
-    // See conker::display::sharp_distance: RT64's texture LOD scale.
-    void apply_sharp_distance() {
-        const bool sharp = conker::display::sharp_distance();
+    // See conker::display::distant_detail: RT64's texture LOD scale.
+    void apply_distant_detail() {
+        const bool sharp = conker::display::distant_detail();
         if (sharp == app_->enhancementConfig.textureLOD.scale) {
             return;
         }
@@ -1005,12 +1010,12 @@ private:
             return;
         }
         apply_antialiasing();
-        apply_sharp_distance();
+        apply_distant_detail();
         const conker::display::Mode mode = conker::display::current();
         const bool windowed = mode == conker::display::Mode::Windowed;
         const int scale = windowed ? conker::display::window_scale() : conker::display::screen_scale();
         const bool native = !conker::display::fill(mode);
-        const bool wide = conker::display::widescreen(mode);
+        const bool wide = conker::display::widescreen();
         const bool supersample = conker::display::supersampling();
         if (scale == applied_scale_ && native == applied_native_ && wide == applied_wide_ &&
             supersample == applied_supersample_) {
@@ -1093,14 +1098,15 @@ private:
         note_packs(pack_slots_, true, new_pad);
     }
 
-    void update_packs() {
+    // `load_again`: the user's packs need loading again whatever the choice.
+    void update_packs(bool load_again) {
         const PackChoice choice = current_pack_choice();
         if (!packs_loaded_) {
             packs_loaded_ = true;
             packs_ = find_packs();
             load_packs(choice, true);
-        } else if (choice.user != used_packs_.user) {
-            load_packs(choice, true);
+        } else if (load_again || choice.user != used_packs_.user) {
+            load_packs(choice, choice.pad != used_packs_.pad || choice.shown != used_packs_.shown || choice.user != used_packs_.user);
         } else {
             change_packs(choice);
         }

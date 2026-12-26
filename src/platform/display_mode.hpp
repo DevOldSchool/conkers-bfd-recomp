@@ -74,9 +74,8 @@ int screen_max();
 
 // Whether the picture is widened from Conker's 4:3 to the shape of the window or screen (RT64's
 // Expand aspect ratio): 16:9 for a window opened at its multiple, the display's own shape covering
-// the screen. Like the fill, a window and the screen-covering modes each keep their own: covering
-// the screen is widescreen by default, a window is 4:3 as on an N64.
-bool widescreen(Mode mode);
+// the screen. One setting for every mode, on by default.
+bool widescreen();
 
 // The width of the picture at a multiple in a window (kPictureWidth or kWidePictureWidth times the
 // multiple) or covering the screen (widened to the screen's shape in widescreen).
@@ -98,7 +97,7 @@ bool fill(Mode mode);
 // multiple saves "the largest", which follows the display's limits.
 void request_window_scale(int scale);
 void request_screen_scale(int scale);
-void request_widescreen(Mode mode, bool widescreen);
+void request_widescreen(bool widescreen);
 
 // The pause menu's background is a copy of the last frame that RT64 keeps at its rendered size and
 // shape, made once when the menu opens (src/enhancements/display_options/widescreen_copies.cpp). A
@@ -121,8 +120,8 @@ void request_sharp(bool sharp);
 
 // Multisample anti-aliasing: the samples RT64 draws each pixel with (1 = off, 2, 4 or 8), chosen
 // in the OPTIONS menu's GRAPHICS page. The renderer reports which counts the GPU can draw with (a
-// mask of them, 1 always); a saved count it cannot is drawn as off, and the menu offers only the
-// ones it can. Until the player chooses, the default is drawn: 4X, or the most below it the GPU
+// mask of them, 1 always); a saved count it cannot becomes the most below it, and the menu offers only
+// the ones it can. Until the player chooses, the default is drawn: 4X, or the most below it the GPU
 // can draw with, off on a software renderer (set_antialiasing_default, by the renderer).
 int antialiasing();
 void request_antialiasing(int samples);
@@ -136,13 +135,15 @@ uint32_t antialiasing_supported();
 bool supersampling();
 void request_supersampling(bool on);
 
-// Sharp distance: RT64 picks the level of the game's mipmapped textures (the smaller copies Rare made of
-// the ground and walls) for the window's resolution rather than the N64's 240 lines, so the ground stays
-// detailed into the distance instead of turning blurry a few steps away. On by default; the GRAPHICS
-// page's SHARP DISTANCE row (and the debug menu's) turns it off, as the console drew it. Saved in
-// display.cfg.
-bool sharp_distance();
-void request_sharp_distance(bool on);
+// Distant detail: how the ground and walls are drawn as they shrink into the distance. The game swaps their
+// textures for smaller copies Rare made, picked for the N64's 240 lines, which turns the ground blurry a few
+// steps away. On, RT64 picks them for the window's resolution instead, and a texture pack's PNG is drawn at
+// every distance from smaller levels made of the PNG itself, filtered anisotropically so that it does not
+// flicker (rt64-png-mipmaps.patch). Off, all of it is as the console drew it. On by default; the GRAPHICS
+// page's DISTANT DETAIL row and the debug menu's switch it. Saved in display.cfg as sharp_distance, the
+// name it had first.
+bool distant_detail();
+void request_distant_detail(bool on);
 
 // Texture packs: whether the packs in conker-recomp-data/texture_packs are used (the built-in sharp
 // text, menus and buttons stay). The GRAPHICS page's TEXTURE PACKS / N64 TEXTURES row and the debug

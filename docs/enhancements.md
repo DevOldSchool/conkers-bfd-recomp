@@ -35,9 +35,10 @@ below; B goes back to OPTIONS.
   (384x216 for each multiple), and covering the screen the picture takes the
   display's own shape (16:9, 16:10 or ultrawide). The HUD and menus stay in
   the middle, and the circle wipe that opens and closes a scene covers the
-  whole width. Covering the screen is widescreen by default; a window is 4:3
-  by default, as on an N64. The game decides what to draw for the widened
-  view too, so the level, props and characters at the sides are not left
+  whole width. It is one setting for the window and the full screen,
+  widescreen by default (a `display.cfg` from before, with one for each,
+  keeps the shape of the mode it was left in). The game decides what to draw
+  for the widened view too, so the level, props and characters at the sides are not left
   out as they were past the edges of its 4:3 view
   (`CONKER_WIDESCREEN_CULLING=0` keeps the 4:3 choice); the tiled sky gets
   vertex buffers big enough for the extra tiles. The metal frame of the
@@ -96,16 +97,30 @@ below; B goes back to OPTIONS.
   Until a choice is made the default is 4X, or 2X on a GPU without 4X, and
   OFF on a software renderer or one without programmable sample positions
   (which RT64 needs for multisampling); display.cfg only gets an
-  `antialiasing=` line once one is chosen, and the terminal says which is in
+  `antialiasing=` line once one is chosen (a count the graphics card cannot
+  draw with becomes the most below it), and the terminal says which is in
   use at the start (`anti-aliasing 4x (default 4x, ...)`).
 * SHARP TEXT or ORIGINAL TEXT: the [sharper text](#sharper-text) and
   [menus](#sharper-menus), or the game's own. It switches at once and is on
   by default.
-* SHARP DISTANCE (the default) or BLURRY DISTANCE: RT64 picks the smaller
-  copies Rare made of the ground and wall textures for the window's
-  resolution, not the N64's 240 lines, so the ground stays detailed into the
-  distance; BLURRY DISTANCE is how the console drew it. Saved in display.cfg
-  as `sharp_distance=`; the debug menu's DEBUG VIEW has the same switch.
+* DISTANT DETAIL ON (the default) or OFF: how the ground and walls look as
+  they get further away. OFF is how the console drew it: the game swaps
+  their textures for smaller copies Rare made, picked for the N64's 240
+  lines, so the ground turns blurry a few steps away. ON picks those copies
+  for the window's resolution.
+
+  With a texture pack, ON does not use those smaller copies at all. RT64
+  makes smaller levels of the pack's own full-detail PNG in memory and draws
+  the world with them, filtered anisotropically, so the ground keeps its
+  detail at a shallow angle without flickering as you walk
+  (`tools/patches/rt64-png-mipmaps.patch`). This covers PNGs of at least
+  16x16 whose sides divide by four; DDS packs keep their own levels. A cutout
+  gets two smaller levels only, so it does not thin out far away. The levels
+  add about a third to the pack's memory. If the game started with this off,
+  turning it on loads the packs again once.
+
+  Saved in display.cfg as `sharp_distance=`, the setting's first name; the
+  debug menu's DEBUG VIEW has the same switch.
 * TEXTURE PACKS (the default) or N64 TEXTURES: whether the
   [texture packs](#texture-packs) in `conker-recomp-data/texture_packs` are
   used, to compare a pack with the game's own textures in place. The
@@ -272,10 +287,10 @@ button. Up and down choose a row, A or left and right change it, B goes back:
     when the menu closes, since the renderer keeps its settings while the
     pause menu shows its copy of the last frame.
   * PACKS: the GRAPHICS page's TEXTURE PACKS row, ON or OFF.
-  * SHARP DISTANCE: the GRAPHICS page's row of that name, ON or OFF.
+  * DISTANT DETAIL: the GRAPHICS page's row of that name, ON or OFF.
 * ENHANCEMENTS: every enhancement that can be switched while the game
   runs, each ON or OFF, starting as its `CONKER_*` variable set it: SHARP
-  TEXT (the sharper text and menus), WIDESCREEN (the current mode's shape),
+  TEXT (the sharper text and menus), WIDESCREEN,
   WIDESCREEN CULLING, SKIP INTRO, SKIP CUTSCENES, PAUSE SAVE AND LOAD, EXIT
   GAME, SAVE SNAPSHOTS, SURROUND DEFAULT, MP CHARACTERS, MORE BOTS, FULL DETAIL, DRAW
   DISTANCE, HAPTICS, ADAPTIVE TRIGGERS, CONSISTENT CONTROLS, SLOW ZOOM AIM (the

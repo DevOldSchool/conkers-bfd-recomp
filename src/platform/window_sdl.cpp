@@ -127,7 +127,7 @@ Mode g_screen_mode = Mode::Fullscreen;  // where the shortcuts go from the windo
 SDL_Rect window_frame() {
     const int centered = static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(g_display));
     SDL_Rect frame{centered, centered,
-                   conker::display::widescreen(Mode::Windowed) ? kOriginalWideWidth : kOriginalWidth, kOriginalHeight};
+                   conker::display::widescreen() ? kOriginalWideWidth : kOriginalWidth, kOriginalHeight};
     if (!original_size()) {
         frame.w = to_points(conker::display::window_picture_width(conker::display::window_scale()));
         frame.h = to_points(kPictureHeight * conker::display::window_scale());

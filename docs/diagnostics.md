@@ -157,7 +157,7 @@ recompiled functions that called it.
   OPTIONS and open it on the VOLUME row (under the sound row). Two more
   `lefty=1` lines (CONTROLS, then GRAPHICS) and an `a` open the GRAPHICS page
   on the display mode; each further `lefty=1` selects the next row
-  (4:3/WIDESCREEN, the resolution, ANTIALIASING, SHARP TEXT, SHARP DISTANCE,
+  (4:3/WIDESCREEN, the resolution, ANTIALIASING, SHARP TEXT, DISTANT DETAIL,
   TEXTURE PACKS, FRAME RATE, then FRAME INTERPOLATION), `leftx=1` or
   `leftx=-1` steps its value and `b` goes back to OPTIONS. `CONKER_ORIGINAL_SIZE=1` keeps the
   window at 960x720, so test window sizes without it. `rightx` is the right

@@ -2878,9 +2878,11 @@ bool host_connect() {
     g_session = random() | 1;
     g_local_port = 0;
     g_eeprom = read_own_eeprom();
-    // From the command line the window does not exist yet, so the widescreen switch is read for the
-    // mode it will open in; in place, the window's.
-    g_wide = conker::display::widescreen(g_in_place ? conker::display::current() : conker::display::startup_mode());
+    // From the command line the window does not exist yet, so nothing has read display.cfg.
+    if (!g_in_place) {
+        conker::display::startup_mode();
+    }
+    g_wide = conker::display::widescreen();
     g_settings = conker::frame_input::settings_header();
     // In place, the fixed step comes on as the session starts, after this header is made.
     const std::string fixed_text = "fixed_step=0";
