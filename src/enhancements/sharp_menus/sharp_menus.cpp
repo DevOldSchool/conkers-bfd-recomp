@@ -39,6 +39,7 @@
 #include "hle/rt64_application.h"
 #include "platform/user_textures.hpp"
 #include "common/rt64_load_types.h"
+#include "common/rt64_thread.h"
 #include "common/rt64_tmem_hasher.h"
 #include "enhancements/sharp_menus/menu_art.hpp"
 #include "enhancements/sharp_menus/pause_signs.hpp"
@@ -120,6 +121,13 @@ constexpr Title kTitles[] = {
     {2172, 1, "rodent head", kPicture}, {2218, 1, "tank turret", kPicture}, {2202, 1, "radar", kPicture},
     {2222, 1, "stopwatch", kPicture},
     {2205, 1, "red arrows", kPicture}, {2116, 1, "mountains", kPicture}, {2114, 1, "money bag", kPicture},
+};
+
+// The titles (by first resource) of the title screen and the first menus behind it: Part::Title.
+constexpr int kFirstSeen[] = {
+    2011, 2014, 2017, 2188, 2035, 1994, 1997,  // GAME1 to GAME3, MULTI, OPTIONS, CHAPTERS, CHEATS
+    2023, 2024, 2025, 2026, 2027, 2028,        // the joystick
+    2030, 2039, 2041, 2007, 2009,              // NEW GAME, PLAY, ERASE
 };
 
 // The small statistics icons are the 16x16 corners of two tiles, top left, top right, bottom left,
@@ -467,12 +475,19 @@ bool enabled() {
     return value == nullptr || std::string(value) != "0";
 }
 
-void dump_pack(const RT64::FileSystem& pack) {
+void dump_packs(const std::shared_ptr<RT64::FileSystem>& title, const std::shared_ptr<RT64::FileSystem>& rest) {
     const char* dir = std::getenv("CONKER_DUMP_SHARP_MENUS");
     if (dir == nullptr || dir[0] == '\0') {
         return;
     }
-    memory_pack::write_files(pack, dir);
+    memory_pack::Pack both;
+    for (const std::shared_ptr<RT64::FileSystem>& part : {title, rest}) {
+        if (!part) continue;
+        const auto& pack = static_cast<const memory_pack::Pack&>(*part);
+        for (const auto& [path, hash] : pack.hashes) both.add(path, hash, pack.files.at(path));
+    }
+    both.finish();
+    memory_pack::write_files(both, dir);
     std::printf("[conker] sharp menus written to %s\n", dir);
 }
 
@@ -487,23 +502,30 @@ std::string sprite_name(int resource) {
     return "";
 }
 
-std::shared_ptr<RT64::FileSystem> make_pack() {
+std::shared_ptr<RT64::FileSystem> make_pack(Part part, const std::atomic<bool>& stop) {
     // The pictures are independent, so each is a job, and several are made at once.
     using Made = std::vector<Replacement>;
     std::vector<std::function<Made()>> jobs;
-    for (const pause_signs::Sign sign : {pause_signs::kSave, pause_signs::kLoad}) {  // the longest first
-        jobs.push_back([sign] { return pause_sign(sign); });
+    if (part == Part::Title) {
+        jobs.push_back([] { return only(rare_logo()); });
+    } else {
+        for (const pause_signs::Sign sign : {pause_signs::kSave, pause_signs::kLoad}) {  // the longest first
+            jobs.push_back([sign] { return pause_sign(sign); });
+        }
+        jobs.push_back(skull);
+        jobs.push_back([] { return tile_replacement("death_skull", death_skull(), kDeathSkull); });
+        jobs.push_back([] { return tile_replacement("small_badges", small_badges(), kSmallBadges); });
+        for (const SmallIcons& icons : kSmallIcons) {
+            jobs.push_back([&icons] { return tile_replacement(icons.name, small_icons(icons), icons.resource); });
+        }
+        for (const Bubble& b : kBubbles) jobs.push_back([&b] { return only(bubble(b)); });
     }
-    jobs.push_back(skull);
-    jobs.push_back([] { return tile_replacement("death_skull", death_skull(), kDeathSkull); });
-    jobs.push_back([] { return tile_replacement("small_badges", small_badges(), kSmallBadges); });
-    for (const SmallIcons& icons : kSmallIcons) {
-        jobs.push_back([&icons] { return tile_replacement(icons.name, small_icons(icons), icons.resource); });
-    }
-    jobs.push_back([] { return only(rare_logo()); });
-    for (const Bubble& b : kBubbles) jobs.push_back([&b] { return only(bubble(b)); });
     const size_t first_title = jobs.size();
-    for (const Title& title : kTitles) jobs.push_back([&title] { return heading(title); });
+    for (const Title& title : kTitles) {
+        const bool first_seen = std::find(std::begin(kFirstSeen), std::end(kFirstSeen), title.first) != std::end(kFirstSeen);
+        if (first_seen == (part == Part::Title)) jobs.push_back([&title] { return heading(title); });
+    }
+    const size_t titles = jobs.size() - first_title;
 
     std::vector<Made> made(jobs.size());
     std::atomic<size_t> next{0};
@@ -511,18 +533,20 @@ std::shared_ptr<RT64::FileSystem> make_pack() {
     // Two cores are left for the game, which is starting meanwhile.
     for (unsigned i = 0; i < std::max(3u, std::thread::hardware_concurrency()) - 2; i++) {
         workers.emplace_back([&] {
-            for (size_t j = next++; j < jobs.size(); j = next++) made[j] = jobs[j]();
+            RT64::Thread::setCurrentThreadPriority(RT64::Thread::Priority::Low);  // the game goes first (Windows only)
+            for (size_t j = next++; j < jobs.size() && !stop; j = next++) made[j] = jobs[j]();
         });
     }
     for (std::thread& worker : workers) worker.join();
+    if (stop) return nullptr;
 
     const size_t missing = size_t(std::count_if(made.begin() + first_title, made.end(), [](const Made& m) { return m.empty(); }));
-    if (missing == std::size(kTitles)) {
+    if (missing == titles) {
         std::fprintf(stderr, "[conker] sharp menus: no menu art in the ROM where it should be; left as it is\n");
         return nullptr;
     }
     if (missing > 0) {
-        std::fprintf(stderr, "[conker] sharp menus: %zu of %zu signs missing from the ROM\n", missing, std::size(kTitles));
+        std::fprintf(stderr, "[conker] sharp menus: %zu of %zu signs missing from the ROM\n", missing, titles);
     }
     auto pack = std::make_shared<memory_pack::Pack>();
     for (Made& pictures : made) {

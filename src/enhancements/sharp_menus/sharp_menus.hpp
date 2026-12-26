@@ -2,6 +2,7 @@
 // built-in RT64 texture pack.
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -18,12 +19,17 @@ namespace conker::sharp_menus {
 // Whether the built-in menus pack is wanted (CONKER_SHARP_MENUS, on unless "0").
 bool enabled();
 
-// An RT64 texture pack, in memory, that replaces the menus' lettered tiles with versions four times
-// larger, made from the ROM. Null if the ROM's menu art is not where it should be.
-std::shared_ptr<RT64::FileSystem> make_pack();
+// The art is made in two parts, so that what a player sees first does not wait for the rest: the
+// title's, with the legal screen's logo and the first menus behind it, then everything else.
+enum class Part { Title, Rest };
 
-// With CONKER_DUMP_SHARP_MENUS=<dir>, writes the pack's files to <dir> (a pack to start from).
-void dump_pack(const RT64::FileSystem& pack);
+// An RT64 texture pack, in memory, that replaces the part's tiles with versions four times larger,
+// made from the ROM. Null if the ROM's menu art is not where it should be, or if `stop` was set
+// before it was done (the game is closing): then only the pictures being made are finished.
+std::shared_ptr<RT64::FileSystem> make_pack(Part part, const std::atomic<bool>& stop);
+
+// With CONKER_DUMP_SHARP_MENUS=<dir>, writes both parts to <dir> as one pack (a pack to start from).
+void dump_packs(const std::shared_ptr<RT64::FileSystem>& title, const std::shared_ptr<RT64::FileSystem>& rest);
 
 // The user's packs' large skull fitted over the death skull, for packs without a death skull of
 // their own: loaded after them. Nothing if it is not wanted or cannot be made.

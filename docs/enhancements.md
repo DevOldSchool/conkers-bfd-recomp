@@ -754,7 +754,8 @@ are enlarged with Super-xBR, a pixel-art upscaler. Other pictures such as most o
 statistics icons, among them the skull over the kills on a match's pause
 screen, are left as they are. `CONKER_SHARP_MENUS=0` keeps the original
 signs; the OPTIONS row turns the sharper text and menus off together. They
-are made in the background while the game starts, so it does not wait for them.
+are made in the background while the game starts, so it does not wait for them:
+the title's first, then the button pictures and the rest.
 
 ## Texture packs
 
