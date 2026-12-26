@@ -102,6 +102,15 @@ while the game runs, for the next start (the debug menu's MODS page), keeps
 new mods off, and refuses mods with native code or 64-bit instructions. Details
 in [modding.md](modding.md).
 
+`tools/patches/n64modernruntime-mod-errors.patch` (apply in
+`lib/N64ModernRuntime` after the mod patches) starts the game without mods when
+one of them cannot be loaded. librecomp showed the error and waited for the
+player to start the game again, which this port has no menu for, so the window
+stayed empty. Every error in `load_mods` now undoes what was loaded: the
+redirected functions (also those regenerated for hooks), the memory counted
+for mods, and a mod's ROM patch. It also names the mod in an error about a hook, and
+`get_mod_load_errors` lets the MODS page say what failed.
+
 `tools/patches/n64modernruntime-n64recomp-jump-tables.patch` (apply in
 `lib/N64ModernRuntime/N64Recomp`, librecomp's own copy of N64Recomp) lets the
 live recompiler find a jump table in a data section the game names, as

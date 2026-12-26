@@ -23,8 +23,16 @@ game again (what is not saved is lost). The choice is kept in
 later in the list win where two touch the same thing.
 
 The log (`last-run.log` for the app) lists each mod as on or off
-(`[conker] mod <id> <version>: on`), shows `Loading mod <id>` for each one
-that loads, and the game shows a message if a mod fails to load.
+(`[conker] mod <id> <version>: on`) and shows `Loading mod <id>` for each one
+that is on.
+
+If a mod that is on cannot be loaded, the game says which and why, in the log
+(`Error loading mods:`) and, when started from the desktop, in a message box.
+It then starts with no mods at all, as mods can depend on each other. The
+MODS page marks that mod FAILED and gives the reason. `mods.json` keeps your
+choice, so the same happens at every start until you turn the mod off there
+(then RESTART TO APPLY brings the others back) or install a version that
+loads.
 
 ### RecompLauncher
 
