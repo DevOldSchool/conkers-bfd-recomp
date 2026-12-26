@@ -36,6 +36,7 @@
 #include "platform/display_mode.hpp"
 #include "platform/input_config.hpp"
 #include "runtime/game.hpp"
+#include "runtime/settings_test.hpp"
 #include "net/net_play.hpp"
 #include "runtime/state_hash.hpp"
 #include "ultramodern/ultramodern.hpp"
@@ -344,6 +345,9 @@ void apply_header_line(const char* line, const char* source, bool from_another_m
                 std::printf("[conker] %s: %s %s\n", source, label, on ? "on" : "off");
             }
             return;
+        }
+        if (std::strcmp(label, "SMOOTH MOTION") == 0) {
+            std::strcpy(label, "FRAME INTERPOLATION");  // its name in replays recorded up to v0.1.4
         }
         for (const conker::switches::Switch& item : conker::switches::all()) {
             if (std::strcmp(item.label, label) == 0) {
@@ -2045,6 +2049,7 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     log_record(record);
     conker::state_hash::frame(rdram, record.frame);
     conker::trace::game_frame(record.frame);
+    conker::settings_test::frame(record.frame);
     test_exit_at(record.frame, input);
 }
 

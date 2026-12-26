@@ -1,0 +1,265 @@
+diff --git a/librecomp/include/librecomp/mods.hpp b/librecomp/include/librecomp/mods.hpp
+index 15f221b..9bb59a7 100644
+--- a/librecomp/include/librecomp/mods.hpp
++++ b/librecomp/include/librecomp/mods.hpp
+@@ -433,6 +433,8 @@ namespace recomp {
+             std::unique_ptr<LiveRecompilerCodeHandle> base_patched_code_handle;
+             // Map of hook definition to the entry hook slot's index.
+             std::unordered_map<HookDefinition, size_t> hook_slots;
++            // The first mod to use each hook slot, to name in an error about that hook.
++            std::vector<std::string> hook_slot_mods;
+             // Tracks which hook slots have already been processed. Used to regenerate vanilla functions as needed
+             // to add hooks to any functions that weren't already replaced by a mod.
+             std::vector<bool> processed_hook_slots;
+@@ -623,6 +625,9 @@ namespace recomp {
+         CodeModLoadError validate_api_version(uint32_t api_version, std::string& error_param);
+ 
+         void initialize_mods();
++        // Why mods did not load when the game started, empty if they did (or none were on). After an
++        // error the game runs with no mods, while the ones that were on stay enabled.
++        std::vector<ModLoadErrorDetails> get_mod_load_errors();
+         // Data in the (decompressed) ROM outside the code sections: where the jump tables of a function
+         // recompiled again for a hook are looked for when they are not in its own section.
+         struct JumpTableData {
+diff --git a/librecomp/src/mods.cpp b/librecomp/src/mods.cpp
+index 4cf5c14..d2d8e1c 100644
+--- a/librecomp/src/mods.cpp
++++ b/librecomp/src/mods.cpp
+@@ -595,6 +595,14 @@ void unpatch_func(void* target_func, const recomp::mods::PatchData& data) {
+     recomp_function_redirect_generation = recomp_function_redirect_generation + 1;
+ }
+ 
++static void clear_function_redirects() {
++    {
++        std::lock_guard lock{ function_redirects_mutex };
++        function_redirects.clear();
++    }
++    recomp_function_redirect_generation = recomp_function_redirect_generation + 1;
++}
++
+ void recomp::mods::ModContext::add_opened_mod(ModManifest&& manifest, config::Config&& config, std::vector<size_t>&& game_indices, std::vector<ModContentTypeId>&& detected_content_types, std::vector<char>&& thumbnail) {
+     std::unique_lock lock(opened_mods_mutex);
+     size_t mod_index = opened_mods.size();
+@@ -1589,6 +1597,8 @@ void recomp::mods::ModContext::set_latest_game_mode_id(const std::string& game_m
+ 
+ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mods(const GameEntry& game_entry, const std::string& game_mode_id, uint8_t* rdram, int32_t load_address, uint32_t& ram_used) {
+     std::vector<recomp::mods::ModLoadErrorDetails> ret{};
++    // The ROM as it was, if a mod's patch was applied to it.
++    std::vector<uint8_t> unpatched_rom{};
+     ram_used = 0;
+     num_events = recomp::overlays::num_base_events();
+     loaded_code_mods.clear();
+@@ -1619,6 +1629,15 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     size_t mod_game_index = find_index_it->second;
+ 
++    // Undoes what was loaded so far, so that the game can start without mods after an error.
++    auto unload_after_error = [&]() {
++        unload_mods();
++        ram_used = 0;
++        if (!unpatched_rom.empty()) {
++            recomp::set_rom_contents(std::move(unpatched_rom));
++        }
++    };
++
+     if (!patched_funcs.empty()) {
+         printf("Mods already loaded!\n");
+         return {};
+@@ -1650,7 +1669,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+ 
+@@ -1672,7 +1691,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+ 
+@@ -1687,15 +1706,19 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+         // This should never happen, as the content type's presence means the patch file exists. Catch it just in case regardless.
+         if (!patch_exists) {
+             ret.emplace_back(mod.manifest.mod_id, ModLoadError::FailedToLoadPatch, "Internal error");
++            unload_after_error();
+             return ret;
+         }
+         
+         auto patch_result = recomp::patcher::patch_rom(recomp::get_rom(), std::span{ reinterpret_cast<const uint8_t*>(patch_data.data()), patch_data.size() }, patched_rom);
+         if (patch_result != recomp::patcher::PatcherResult::Success) {
+             ret.emplace_back(mod.manifest.mod_id, ModLoadError::FailedToLoadPatch, std::string{});
++            unload_after_error();
+             return ret;
+         }
+ 
++        std::span<const uint8_t> original_rom = recomp::get_rom();
++        unpatched_rom.assign(original_rom.begin(), original_rom.end());
+         recomp::set_rom_contents(std::move(patched_rom));
+     }
+ 
+@@ -1714,7 +1737,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+ 
+@@ -1745,7 +1768,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+ 
+@@ -1779,7 +1802,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+     
+@@ -1800,7 +1823,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+ 
+     // Exit early if errors were found.
+     if (!ret.empty()) {
+-        unload_mods();
++        unload_after_error();
+         return ret;
+     }
+ 
+@@ -1832,7 +1855,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::load_mo
+         ret = regenerate_with_hooks(unprocessed_hooks, section_vrom_map, base_patched_funcs, decompressed_rom);
+         // Exit early if errors were found.
+         if (!ret.empty()) {
+-            unload_mods();
++            unload_after_error();
+             return ret;
+         }
+     }
+@@ -1849,6 +1872,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+     const std::vector<std::pair<recomp::mods::HookDefinition, size_t>>& sorted_unprocessed_hooks,
+     const std::unordered_map<uint32_t, uint16_t>& section_vrom_map,
+     const std::unordered_map<recomp_func_t*, recomp::overlays::BasePatchedFunction>& base_patched_funcs,
++    std::span<const std::string> hook_slot_mods,
+     RegeneratedList& regenlist
+ ) {
+     using namespace recomp;
+@@ -1881,7 +1905,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+                     "section: 0x" << cur_hook_def.section_rom <<
+                     " func: 0x" << std::setfill('0') << std::setw(8) << cur_hook_def.function_vram;
+                 ret.emplace_back(ModLoadErrorDetails{
+-                    "", ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
++                    hook_slot_mods[cur_hook_slot_index], ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
+                 });
+                 return ret;
+             }
+@@ -1938,7 +1962,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+                     "section: 0x" << cur_hook_def.section_rom <<
+                     " func: 0x" << std::setfill('0') << std::setw(8) << cur_hook_def.function_vram;
+                 ret.emplace_back(ModLoadErrorDetails{
+-                    "", ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
++                    hook_slot_mods[cur_hook_slot_index], ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::InvalidHook) + ":" + error_param_stream.str()
+                 });
+                 return ret;
+             }
+@@ -1952,7 +1976,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> build_regen_list(
+                     "section: 0x" << cur_hook_def.section_rom <<
+                     " func: 0x" << std::setfill('0') << std::setw(8) << cur_hook_def.function_vram;
+                 ret.emplace_back(ModLoadErrorDetails{
+-                    "", ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::CannotBeHooked) + ":" + error_param_stream.str()
++                    hook_slot_mods[cur_hook_slot_index], ModLoadError::FailedToLoadCode, error_to_string(CodeModLoadError::CannotBeHooked) + ":" + error_param_stream.str()
+                 });
+                 return ret;
+             }
+@@ -2091,7 +2115,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::regener
+     // The output regenerated function list.
+     RegeneratedList regenlist{};
+ 
+-    std::vector<ModLoadErrorDetails> ret = build_regen_list<false>(sorted_unprocessed_hooks, section_vrom_map, base_patched_funcs, regenlist);
++    std::vector<ModLoadErrorDetails> ret = build_regen_list<false>(sorted_unprocessed_hooks, section_vrom_map, base_patched_funcs, hook_slot_mods, regenlist);
+     if (!ret.empty()) {
+         return ret;
+     }
+@@ -2140,7 +2164,7 @@ std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::ModContext::regener
+         // Create the regenerated list for the base patched functions.
+         std::unordered_map<uint32_t, uint16_t> patch_section_vrom_map = overlays::get_patch_vrom_to_section_map();
+         RegeneratedList patch_regenlist{};
+-        std::vector<ModLoadErrorDetails> ret = build_regen_list<true>(base_patched_hooks, patch_section_vrom_map, {}, patch_regenlist);
++        std::vector<ModLoadErrorDetails> ret = build_regen_list<true>(base_patched_hooks, patch_section_vrom_map, {}, hook_slot_mods, patch_regenlist);
+         if (!ret.empty()) {
+             return ret;
+         }
+@@ -2377,6 +2401,7 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::init_mod_code(uint8_t*
+         if (find_it == hook_slots.end()) {
+             // The hook definition is new, so assign a hook slot index and add it to the slots.
+             hook_slots.emplace(def, hook_slots.size());
++            hook_slot_mods.emplace_back(mod.manifest.mod_id);
+         }
+     }
+ 
+@@ -2723,8 +2748,13 @@ void recomp::mods::ModContext::unload_mods() {
+         unpatch_func(reinterpret_cast<void*>(replacement_func), replacement_data);
+     }
+     patched_funcs.clear();
++    // Functions regenerated for hooks are redirected too, but are not in patched_funcs.
++    clear_function_redirects();
++    regenerated_code_handle.reset();
++    base_patched_code_handle.reset();
+     loaded_mods_by_id.clear();
+     hook_slots.clear();
++    hook_slot_mods.clear();
+     processed_hook_slots.clear();
+     shim_functions.clear();
+     recomp::mods::reset_events();
+diff --git a/librecomp/src/recomp.cpp b/librecomp/src/recomp.cpp
+index 63e0911..40e9e56 100644
+--- a/librecomp/src/recomp.cpp
++++ b/librecomp/src/recomp.cpp
+@@ -698,6 +698,14 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
+     return mod_context->set_mod_index(mod_game_id, mod_id, index);
+ }
+ 
++// Guarded by mod_context_mutex.
++static std::vector<recomp::mods::ModLoadErrorDetails> last_mod_load_errors;
++
++std::vector<recomp::mods::ModLoadErrorDetails> recomp::mods::get_mod_load_errors() {
++    std::lock_guard lock { mod_context_mutex };
++    return last_mod_load_errors;
++}
++
+ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+     game_status.wait(GameStatus::None);
+ 
+@@ -723,6 +731,7 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+                     {
+                         std::lock_guard lock { mod_context_mutex };
+                         mod_load_errors = mod_context->load_mods(game_entry, current_game_mode_id, rdram, recomp::mod_rdram_start, mod_ram_used);
++                        last_mod_load_errors = mod_load_errors;
+                     }
+ 
+                     if (!mod_load_errors.empty()) {
+@@ -742,9 +751,10 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
+                             }
+                             mod_error_stream << "\n";                                
+                         }
++                        mod_error_stream << "\nThe game will start without any mods.\n";
++                        // load_mods has unloaded them all. Start anyway: a game that turns its mods on and off
++                        // in a menu of its own could not be reached to turn off the one that failed.
+                         ultramodern::error_handling::message_box(mod_error_stream.str().c_str());
+-                        game_status.store(GameStatus::None);
+-                        return false;
+                     }
+                 }
+ 

@@ -68,11 +68,16 @@ explains how the pieces fit together.
   of the story and local MULTI. Use `python3 tools/playthrough.py all --jobs 3` for every
   subchapter, the opening and ending, and all seven modes locally and over loopback.
   See [the route plan and recording instructions](tests/playthrough/README.md).
+* `tools/settings_test.py` changes every setting in the RT64 build and fails on a freeze or crash
+  (see [docs/diagnostics.md](docs/diagnostics.md), Window and display). Run it after a change to a
+  setting, a menu row or an RT64 patch; a new menu row goes in its lists. CI has no GPU, so it does not
+  run there.
 * The checks CI runs on a pull request run locally too:
 
   ```sh
   python3 tools/check_tree.py
   python3 tools/check_links.py
+  python3 tools/check_mods.py
   ruff check tools
   shellcheck --severity=warning tools/*.sh
   ```

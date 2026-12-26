@@ -50,16 +50,17 @@ constexpr int32_t kWakeMessage = 7;
 constexpr int kMessageSlot = 0x64;  // func_800049E0 receives into sp+0x64
 constexpr uint32_t kFrameTicks = 0x800BE9E4;    // D_800BE9E4: retraces this frame steps by
 constexpr uint32_t kHalfSteps = 0x800BE9A0;     // D_800BE9A0: 30 Hz steps this frame (u8), 0 or 1 at 60 fps
+constexpr uint32_t kSceneCountdown = 0x800C3A58;  // D_800C3A58 (u8), counted down by func_1501E400
 constexpr uint32_t kFrameDelta = 0x800BE9A4;    // D_800BE9A4: the same as a float, 1.0 = 1/30 s
 constexpr uint32_t kScene = 0x800BE9F0;         // D_800BE9F0
 constexpr uint32_t kPlayerObject = 0x80088720;  // D_80088720: Conker's object, position at +0x14
 
-// --- settings: the OPTIONS page's FRAME RATE row, kept in conker-recomp-data/frame_rate.cfg --------
-// "fps=<30|60>" and "smooth=<0|1>"; the original 30 fps without smoothing unless the file says
+// --- settings: the GRAPHICS page's last two rows, kept in conker-recomp-data/frame_rate.cfg --------
+// "fps=<30|60>" and "smooth=<0|1>"; the original 30 fps without frame interpolation unless the file says
 // otherwise (not every machine holds 60).
 // CONKER_60FPS and CONKER_SMOOTH (0 or 1) override them for one run, and CONKER_REFRESH (see the
-// renderer) turns smoothing on. The debug menu's switches change them until the game is closed;
-// only the row saves them.
+// renderer) turns interpolation on. The debug menu's switches change them until the game is closed;
+// only the rows save them.
 struct Settings {
     std::atomic<bool> sixty{false};
     std::atomic<bool> smooth{false};
@@ -473,6 +474,59 @@ extern "C" int conker_60fps_script_miss(uint8_t* rdram, gpr args, gpr script, gp
     return 0;
 }
 
+// The match scripts serve two sides on alternate frames with "turn = 1 - turn": Total War's gas
+// canisters, the flags of Colors, and half of the bots at a time. A turn also counts down that
+// side's waits. The countdowns only move on every second frame at 60 fps, which was always the same
+// side's turn: a canister stayed away until a late frame swapped the turns, and half of the bots'
+// waits stood still while the others' ran at double speed. Change turns on the 30 Hz steps only, so
+// each side gets both halves of a step.
+struct ScriptTurn {
+    uint16_t task;      // the script's task number, the low ten bits of its first halfword
+    uint16_t store;     // offset of the instruction after the subtraction, "turn = result"
+    uint16_t variable;  // the turn
+};
+constexpr ScriptTurn kScriptTurns[] = {
+    {183, 0x0CB4, 0x1EC0}, {184, 0x06DE, 0x1EC0}, {185, 0x0A2A, 0x1EC0}, // bots
+    {186, 0x0E54, 0x1ED8}, {186, 0x4290, 0x1FE0},                        // Total War: bots, canisters
+    {187, 0x102C, 0x1ED8}, {187, 0x41E0, 0x2064},                        // Colors: bots, flags
+    {189, 0x07B8, 0x1ED8}, {190, 0x0C26, 0x1ED8},                        // bots
+};
+
+// Heist's script counts two waits by frames, "wait = wait - 1", so they lasted half as long at 60 fps.
+// Count them on the 30 Hz steps only.
+struct ScriptCountdown {
+    uint16_t task;
+    uint16_t next;      // offset of the instruction after the subtraction
+    uint16_t variable;  // the wait
+};
+constexpr ScriptCountdown kScriptCountdowns[] = {
+    {183, 0x3A02, 0x1FA0}, // 60: before the loose money bag may turn away from a player again
+    {183, 0x0AC4, 0x23B0}, // 32: used by the bots of a team
+};
+
+// Called after the script interpreter's subtraction, with its result.
+extern "C" void conker_60fps_script_turn(uint8_t* rdram, gpr script, gpr cursor, gpr* result) {
+    if (conker::frame_rate::thirty_hz_step(rdram)) {
+        return;
+    }
+    const uint16_t task = MEM_HU(0, script) & 0x3FF;
+    for (const ScriptTurn& turn : kScriptTurns) {
+        if (turn.task == task && cursor - script == turn.store && MEM_HU(0, cursor) == 0x200E &&
+            MEM_HU(2, cursor) == turn.variable && !conker::test_off("60fps_script_turns")) {
+            *result = static_cast<gpr>(1 - static_cast<int32_t>(*result)); // the turn as it was
+            return;
+        }
+    }
+    for (const ScriptCountdown& wait : kScriptCountdowns) {
+        if (wait.task == task && cursor - script == wait.next && MEM_HU(-8, cursor) == 0x2602 &&
+            MEM_HU(-6, cursor) == wait.variable && MEM_HU(-4, cursor) == wait.variable &&
+            MEM_HU(-2, cursor) == 1 && !conker::test_off("60fps_script_countdowns")) {
+            *result = static_cast<gpr>(static_cast<int32_t>(*result) + 1); // the wait as it was
+            return;
+        }
+    }
+}
+
 // The jal at 0x150AE198 sets ra to 0x150AE1A0. The skipped path keeps the
 // interpreter's return address. Observe both before the game restores ra.
 extern "C" void conker_script_roll_log(uint8_t* rdram, recomp_context* ctx) {
@@ -514,6 +568,17 @@ extern "C" void conker_60fps_chance_float(uint8_t* rdram, recomp_context* ctx) {
 extern "C" void conker_60fps_countdown(uint8_t* rdram, gpr* count) {
     if (!conker::frame_rate::thirty_hz_step(rdram)) {
         *count = static_cast<gpr>(static_cast<int32_t>(*count) + 1);
+    }
+}
+
+// D_800C3A58, a byte func_1501E400 counts down to 0 at its start: a new scene sets it to 2, and
+// func_15065A5C tests it in some player states. Called right before each call of func_1501E400
+// rather than from inside it, as mods cannot hook a function the port has a hook in and the Speedrun
+// mod hooks this one. On a frame that takes no 30 Hz step it adds the 1 the function takes away.
+extern "C" void conker_60fps_scene_countdown(uint8_t* rdram) {
+    const uint8_t count = MEM_BU(0, kseg0(kSceneCountdown));
+    if (count != 0 && !conker::frame_rate::thirty_hz_step(rdram)) {
+        MEM_B(0, kseg0(kSceneCountdown)) = static_cast<uint8_t>(count + 1);
     }
 }
 
@@ -590,16 +655,14 @@ bool conker::frame_rate::sixty_fps() { return enabled(); }
 
 bool conker::frame_rate::smooth() { return settings().smooth.load(std::memory_order_relaxed); }
 
-conker::frame_rate::Choice conker::frame_rate::choice() {
-    if (!enabled()) {
-        return smooth() ? Choice::ThirtySmooth : Choice::Thirty;
-    }
-    return smooth() ? Choice::SixtySmooth : Choice::Sixty;
+void conker::frame_rate::request_sixty_fps(bool on) {
+    settings().sixty.store(on);
+    std::printf("[conker] frame rate: %d fps\n", on ? 60 : 30);
+    save_settings();
 }
 
-void conker::frame_rate::request_choice(Choice choice) {
-    settings().sixty.store(choice == Choice::Sixty || choice == Choice::SixtySmooth);
-    settings().smooth.store(choice == Choice::SixtySmooth || choice == Choice::ThirtySmooth);
+void conker::frame_rate::request_smooth(bool on) {
+    settings().smooth.store(on);
     save_settings();
 }
 
@@ -607,8 +670,8 @@ nlohmann::json conker::status::frame_rate() {
     return enhancement("frame_rate", "60 fps", enabled(), "CONKER_60FPS");
 }
 
-nlohmann::json conker::status::smooth_motion() {
-    return enhancement("smooth_motion", "Smooth motion (frame interpolation)", conker::frame_rate::smooth(),
+nlohmann::json conker::status::frame_interpolation() {
+    return enhancement("frame_interpolation", "Frame interpolation", conker::frame_rate::smooth(),
                        "CONKER_SMOOTH");
 }
 
@@ -619,6 +682,6 @@ conker::switches::Switch conker::switches::frame_rate() {
 }
 
 // Only this machine's pictures: never part of an online host's settings.
-conker::switches::Switch conker::switches::smooth_motion() {
-    return {"SMOOTH MOTION", conker::frame_rate::smooth, [](bool on) { settings().smooth.store(on); }, true};
+conker::switches::Switch conker::switches::frame_interpolation() {
+    return {"FRAME INTERPOLATION", conker::frame_rate::smooth, [](bool on) { settings().smooth.store(on); }, true};
 }

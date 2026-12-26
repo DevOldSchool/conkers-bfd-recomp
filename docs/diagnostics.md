@@ -120,7 +120,9 @@ recompiled functions that called it.
   `wheel=<steps>` turns the wheel once (+ away from you, zooming in), and
   `lmb` and `rmb` hold its buttons; the scripted mouse counts as captured
   whenever the game is being played. `key=<name>` holds a key as the keyboard
-  would for controller 1 (SDL's key names: `key=Return`, `key=Escape`). Real
+  would for controller 1 (SDL's key names: `key=Return`, `key=Escape`).
+  `CONKER_VIRTUAL_PAD_FRAMES=1` counts the game's frames instead of VIs, so a
+  stall of the game cannot swallow a press. Real
   controllers are ignored while it is set: SDL passes pad input to every
   process, so a pad in use in another window would otherwise steer the
   scripted run. A virtual pad can rumble, so it counts as a Rumble Pak, and it
@@ -154,9 +156,10 @@ recompiled functions that called it.
   `400 8 leftx=1`, `640 8 leftx=1` and `900 8 a` go from GAME 1 past MULTI to
   OPTIONS and open it on the VOLUME row (under the sound row). Two more
   `lefty=1` lines (CONTROLS, then GRAPHICS) and an `a` open the GRAPHICS page
-  on SHARP TEXT; each further `lefty=1` selects the next row (the display
-  mode, 4:3/WIDESCREEN, the resolution, ANTIALIASING, FILL SCREEN/CENTERED,
-  then FRAME RATE), `leftx=1` or `leftx=-1` steps its value and `b` goes back to OPTIONS. `CONKER_ORIGINAL_SIZE=1` keeps the
+  on the display mode; each further `lefty=1` selects the next row
+  (4:3/WIDESCREEN, the resolution, ANTIALIASING, SHARP TEXT, SHARP DISTANCE,
+  TEXTURE PACKS, FRAME RATE, then FRAME INTERPOLATION), `leftx=1` or
+  `leftx=-1` steps its value and `b` goes back to OPTIONS. `CONKER_ORIGINAL_SIZE=1` keeps the
   window at 960x720, so test window sizes without it. `rightx` is the right
   stick (the C buttons), not the left stick pushed right.
 * `CONKER_TEST_NO_RIGHT_STICK=1` treats every pad as having no right stick,
@@ -183,6 +186,17 @@ recompiled functions that called it.
   a display mode (`windowed`, `borderless` or `fullscreen`) that many
   milliseconds after start, as the full-screen shortcuts would, so mode
   changes can be tested by script, for example while the pause menu is open.
+* **Changing every setting.** `tools/settings_test.py` (RT64 build, `CONKER_ROM` set to your ROM) changes
+  every setting while the game runs and fails on a crash, a freeze or a row that did nothing. It walks
+  the debug menu and the OPTIONS page with a scripted pad, then has the game change settings by itself,
+  several at a time (`mix`), then the graphics ones fast with frame interpolation on (`graphics`). It
+  opens windows, two at a time, for about four minutes; name a part to run only that one. `--report
+  <folder>` plays the mix in a debug report's scene, and `--modes` adds the display mode, which takes
+  over the screen. A new row on one of those pages goes in the lists at the top of the script (a new
+  ENHANCEMENTS switch needs nothing).
+* `CONKER_SETTINGS_TEST=<seed>:<every ms>[:graphics][:modes]` is what it runs the game with
+  (`src/runtime/settings_test.cpp`): each change is logged before it is made, and an alive line twice a
+  second has the frame and the pictures shown. `alive` instead logs only those.
 
 ## Audio
 

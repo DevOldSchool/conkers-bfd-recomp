@@ -50,7 +50,8 @@
     ],
     "args": [
       "{input:game}"
-    ]
+    ],
+    "opens": "game"
   },
   "saves": [
     "{data}/conker-recomp-data/saves/conker_us.bin",
@@ -168,7 +169,7 @@
     },
     {
       "id": "smooth",
-      "label": "Motion smoothing",
+      "label": "Frame interpolation",
       "group": "Performance",
       "in": "frame_rate",
       "defaults": { "smooth": "0" },

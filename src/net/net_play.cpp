@@ -2777,11 +2777,14 @@ ssize_t receive(uint8_t* buffer, size_t size, sockaddr_storage* from, socklen_t*
 // the game started with (only one from the command line starts without any), and a mod on one machine
 // and not the others puts them out of sync: so they are part of the build the handshake compares. The
 // mods on when the lobby first asks (switching one on the MODS page applies only after a restart, so
-// this can be wrong only until then).
+// this can be wrong only until then). If one of them could not be loaded, the game started with none.
 std::string mods_text() {
     static const std::string text = [] {
         if (g_active.load() || g_options.no_mods) {
             return std::string();  // a session from the command line or --net-no-mods: no mods loaded (game.cpp)
+        }
+        if (!recomp::mods::get_mod_load_errors().empty()) {
+            return std::string();
         }
         std::vector<std::string> on;
         for (const recomp::mods::ModDetails& details : recomp::mods::get_all_mod_details("conker")) {

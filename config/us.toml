@@ -1549,13 +1549,21 @@ func = "func_150619A8"
 before_vram = 0x150619FC
 text = "{ void conker_60fps_actor_setup(uint8_t*, recomp_context*); conker_60fps_actor_setup(rdram, ctx); }"
 
+# The countdown of D_800C3A58 in func_1501E400, held from its two callers. The Speedrun mod hooks
+# func_1501E400 to skip cutscenes, and mods cannot hook a function with a hook here
+# (tools/check_mods.py checks this).
+[[patches.hook]]
+func = "func_15019130"
+before_vram = 0x15019160
+text = "{ void conker_60fps_scene_countdown(uint8_t*); conker_60fps_scene_countdown(rdram); }"
+
+[[patches.hook]]
+func = "func_1501E2F8"
+before_vram = 0x1501E398
+text = "{ void conker_60fps_scene_countdown(uint8_t*); conker_60fps_scene_countdown(rdram); }"
+
 # Short input and player state windows. The menu clears the input word while
 # D_8008FE28 counts down. +0x56 in MULTI is tested by func_150829D8.
-[[patches.hook]]
-func = "func_1501E400"
-before_vram = 0x1501E428
-text = "{ void conker_60fps_countdown(uint8_t*, gpr*); conker_60fps_countdown(rdram, &ctx->r14); }"
-
 [[patches.hook]]
 func = "func_151E51EC"
 before_vram = 0x151E5248
@@ -2132,6 +2140,13 @@ text = "{ int conker_60fps_skip_step(uint8_t*); if (conker_60fps_skip_step(rdram
 func = "func_150A3A70"
 before_vram = 0x150AE198
 text = "{ int conker_60fps_script_miss(uint8_t*, gpr, gpr, gpr); int miss = conker_60fps_script_miss(rdram, ctx->r4, ctx->r16, ctx->r17); if (miss) { ctx->r2 = miss; goto L_150AE19C; } }"
+
+# The match scripts serve two sides on alternate frames (Total War's canisters, flags, bots).
+# After the interpreter's subtraction: at 60 fps, a side keeps its turn for both halves of a 30 Hz step.
+[[patches.hook]]
+func = "func_150A3A70"
+before_vram = 0x150ADE34
+text = "{ void conker_60fps_script_turn(uint8_t*, gpr, gpr, gpr*); conker_60fps_script_turn(rdram, ctx->r16, ctx->r17, &ctx->r11); }"
 
 # This call stays inside the interpreter's recompiled region, bypassing the
 # function redirects used by CONKER_ROLL_LOG. Both paths reach the division.

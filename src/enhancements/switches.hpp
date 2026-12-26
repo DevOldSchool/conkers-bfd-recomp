@@ -40,7 +40,7 @@ Switch adaptive_triggers();
 Switch consistent_controls();
 Switch slow_zoom_aim();  // src/enhancements/consistent_controls/consistent_controls.cpp
 Switch frame_rate();
-Switch smooth_motion();  // src/enhancements/frame_rate/frame_rate.cpp
+Switch frame_interpolation();  // src/enhancements/frame_rate/frame_rate.cpp
 Switch my_view();  // src/enhancements/my_view/my_view.cpp
 Switch pad_buttons();  // src/enhancements/pad_icons/choice.cpp
 Switch uncensored();  // src/enhancements/uncensored/uncensored.cpp

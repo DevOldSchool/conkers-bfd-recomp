@@ -4,12 +4,13 @@
 // for TMEM. A glyph is drawn by loading its buffer to TMEM 0 as it is, so each glyph is one texture
 // with a stable RT64 hash. Upscaled by RT64, their soft one-texel edges blur.
 //
-// This makes each glyph eight times larger with Super-xBR (Hyllian's edge-directed 2x pixel-art
-// upscaler, applied three times), which keeps Rare's pixels and soft edges but is smoother and less
-// blurred than the N64's three-point filtering, and hands the results to RT64 as a texture pack in
-// memory, keyed by the hash RT64 computes for each glyph (TMEMHasher). The game draws each glyph a
-// little short of its edges; src/platform/font_rects.cpp widens those rectangles so the sharper
-// glyphs are not cut off.
+// This redraws each glyph eight times larger as a solid shape with clean edges. A glyph's grey edge
+// texels say how much of each texel its strokes cover, so the shape is found by trial: enlarge the
+// glyph, smooth it along its strokes, cut it to a solid shape, see how much of each texel that
+// covers, and correct where it differs from the ROM's glyph. The result goes to RT64 as a texture
+// pack in memory, keyed by the hash RT64 computes for each glyph (TMEMHasher). The game draws each
+// glyph a little short of its edges; src/platform/font_rects.cpp widens those rectangles so the
+// sharper glyphs are not cut off.
 //
 // CONKER_DUMP_SHARP_FONT=<dir> writes the pack's files to <dir>, to edit by hand and load from
 // conker-recomp-data/texture_packs. Packs in conker-recomp-data/texture_packs load after this one
@@ -37,8 +38,9 @@ namespace {
 constexpr uint32_t kFontStart = 0x40F10;
 constexpr uint32_t kFontEnd = 0x42450;
 constexpr int kScale = 8;  // RT64 loads PNGs without mipmaps; 8 suits pictures drawn at 5x to 10x
-constexpr int kPad = 2;    // empty pixels around a glyph, as far as Super-xBR's 4x4 neighbourhood reaches
-constexpr int kFull = 240; // the font's brightest intensity
+constexpr int kWorkScale = 4;  // the shape is found at half the size, for speed: it is smooth, so nothing is lost
+constexpr int kPad = 3;        // empty texels around a glyph, so its outer edges are found like the others
+constexpr int kFull = 240;     // the font's brightest intensity
 
 struct Glyph {
     int width = 0;   // source width + 1: the columns the game advances over
@@ -107,105 +109,189 @@ uint64_t hash(const Glyph& glyph) {
                                   RT64::TMEMHasher::CurrentHashVersion);
 }
 
-// --- Super-xBR -----------------------------------------------------------------------------------
+// --- Finding a glyph's shape ---------------------------------------------------------------------
 
-using Image = std::vector<std::vector<double>>;  // [y][x]
-using Block = double[4][4];                       // [x][y]
+// Lengths below are in pixels at kWorkScale. The values are the ones that came closest to a set of
+// glyphs redrawn by hand.
+constexpr int kRounds = 8;               // corrections made
+constexpr int kDirectionRounds = 3;      // rounds between looking again at which way the strokes run: slow, and they barely turn
+constexpr float kCorrection = 0.6f;      // how much of the difference each round puts right
+constexpr float kEdge = 0.4f;            // the level the shape is cut at
+constexpr float kEdgeSoftness = 0.25f;   // the levels its edge fades over
+constexpr float kStrokeStep = 1.0f;      // spacing of the samples averaged along a stroke
+constexpr int kStrokeSamples = 4;        // and how many each way
+constexpr float kDirectionBlur = 4.0f;   // how far around a pixel its stroke's direction is judged
+constexpr float kGradientBlur = 0.75f;
+constexpr float kSmoothing = 0.5f;       // blur in every direction, each round
 
-constexpr double kW1 = -0.129633, kW2 = 0.129633 + 0.5;
-constexpr double kW3 = -0.175068, kW4 = 0.175068 + 0.5;
-constexpr double kEdgeWeights[6] = {2.0, 1.0, -1.0, 4.0, -1.0, 1.0};
-constexpr double kRotatedWeights[6] = {2.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+struct Plane {
+    int width = 0;
+    int height = 0;
+    std::vector<float> values;
 
-// How much stronger the edge across one diagonal of the neighbourhood is than across the other.
-double diagonal_edge(const Block& m, const double* wp) {
-    auto df = [](double a, double b) { return std::fabs(a - b); };
-    const double dw1 = wp[0] * (df(m[0][2], m[1][1]) + df(m[1][1], m[2][0]) + df(m[1][3], m[2][2]) + df(m[2][2], m[3][1])) +
-                      wp[1] * (df(m[0][3], m[1][2]) + df(m[2][1], m[3][0])) +
-                      wp[2] * (df(m[0][3], m[2][1]) + df(m[1][2], m[3][0])) + wp[3] * df(m[1][2], m[2][1]) +
-                      wp[4] * (df(m[0][2], m[2][0]) + df(m[1][3], m[3][1])) +
-                      wp[5] * (df(m[0][1], m[1][0]) + df(m[2][3], m[3][2]));
-    const double dw2 = wp[0] * (df(m[0][1], m[1][2]) + df(m[1][2], m[2][3]) + df(m[1][0], m[2][1]) + df(m[2][1], m[3][2])) +
-                      wp[1] * (df(m[0][0], m[1][1]) + df(m[2][2], m[3][3])) +
-                      wp[2] * (df(m[0][0], m[2][2]) + df(m[1][1], m[3][3])) + wp[3] * df(m[1][1], m[2][2]) +
-                      wp[4] * (df(m[1][0], m[3][2]) + df(m[0][1], m[2][3])) +
-                      wp[5] * (df(m[0][2], m[1][3]) + df(m[2][0], m[3][1]));
-    return dw1 - dw2;
+    Plane(int w, int h) : width(w), height(h), values(size_t(w) * h) {}
+    float& at(int x, int y) { return values[size_t(y) * width + x]; }
+    float at(int x, int y) const { return values[size_t(y) * width + x]; }
+    float clamped(int x, int y) const { return at(std::clamp(x, 0, width - 1), std::clamp(y, 0, height - 1)); }
+
+    // Between pixels, bilinear.
+    float sample(float x, float y) const {
+        x = std::clamp(x, 0.0f, float(width - 1));
+        y = std::clamp(y, 0.0f, float(height - 1));
+        const int left = std::min(int(x), width - 2), above = std::min(int(y), height - 2);
+        const float across = x - float(left), down = y - float(above);
+        return (at(left, above) * (1 - across) + at(left + 1, above) * across) * (1 - down) +
+               (at(left, above + 1) * (1 - across) + at(left + 1, above + 1) * across) * down;
+    }
+};
+
+Plane blurred(const Plane& plane, float sigma) {
+    const int reach = int(3 * sigma + 0.5f);
+    std::vector<float> weights(size_t(2 * reach + 1));
+    float total = 0;
+    for (int i = -reach; i <= reach; i++) total += weights[i + reach] = std::exp(-0.5f * float(i * i) / (sigma * sigma));
+    for (float& weight : weights) weight /= total;
+
+    // Empty beyond the edges, as the space around a glyph is.
+    Plane rows(plane.width, plane.height), out(plane.width, plane.height);
+    for (int y = 0; y < plane.height; y++)
+        for (int x = 0; x < plane.width; x++)
+            for (int i = std::max(-reach, -x); i <= std::min(reach, plane.width - 1 - x); i++)
+                rows.at(x, y) += weights[i + reach] * plane.at(x + i, y);
+    for (int y = 0; y < plane.height; y++)
+        for (int i = std::max(-reach, -y); i <= std::min(reach, plane.height - 1 - y); i++)
+            for (int x = 0; x < plane.width; x++) out.at(x, y) += weights[i + reach] * rows.at(x, y + i);
+    return out;
 }
 
-// The centre of the neighbourhood, interpolated along the diagonal with the weaker edge and clamped
-// to the four pixels around it, so edges do not ring.
-double interpolate(const Block& m, const double* wp, double wa, double wb) {
-    const double lo = std::min({m[1][1], m[2][1], m[1][2], m[2][2]});
-    const double hi = std::max({m[1][1], m[2][1], m[1][2], m[2][2]});
-    const double value = diagonal_edge(m, wp) <= 0 ? wa * (m[0][3] + m[3][0]) + wb * (m[1][2] + m[2][1])
-                                                  : wa * (m[0][0] + m[3][3]) + wb * (m[1][1] + m[2][2]);
-    return std::clamp(value, lo, hi);
-}
-
-Image double_size(const Image& img) {
-    const int h = int(img.size()), w = int(img[0].size());
-    const int oh = h * 2, ow = w * 2;
-    Image out(oh, std::vector<double>(ow, 0.0));
-    auto src = [&](int x, int y) { return img[std::clamp(y, 0, h - 1)][std::clamp(x, 0, w - 1)]; };
-    auto dst = [&](int x, int y) { return out[std::clamp(y, 0, oh - 1)][std::clamp(x, 0, ow - 1)]; };
-    Block m;
-    // Each original pixel, and the pixel between it and its three neighbours below right.
-    for (int y = 0; y < oh; y += 2) {
-        for (int x = 0; x < ow; x += 2) {
-            const int cx = x / 2, cy = y / 2;
-            for (int sx = 0; sx < 4; sx++)
-                for (int sy = 0; sy < 4; sy++) m[sx][sy] = src(cx + sx - 1, cy + sy - 1);
-            out[y][x] = out[y][x + 1] = out[y + 1][x] = img[cy][cx];
-            out[y + 1][x + 1] = interpolate(m, kEdgeWeights, kW1, kW2);
-        }
+// `scale` times larger, bicubic (Catmull-Rom), each pixel's value at the centre of its block.
+Plane enlarged(const Plane& plane, int scale) {
+    auto weight = [](float d) {
+        d = std::fabs(d);
+        if (d < 1) return (1.5f * d - 2.5f) * d * d + 1;
+        if (d < 2) return ((-0.5f * d + 2.5f) * d - 4) * d + 2;
+        return 0.0f;
+    };
+    Plane rows(plane.width * scale, plane.height), out(plane.width * scale, plane.height * scale);
+    for (int x = 0; x < rows.width; x++) {
+        const float from = (float(x) + 0.5f) / float(scale) - 0.5f;
+        const int first = int(std::floor(from)) - 1;
+        for (int i = first; i < first + 4; i++)
+            for (int y = 0; y < rows.height; y++) rows.at(x, y) += weight(from - float(i)) * plane.clamped(i, y);
     }
-    // The other two pixels of each block, from neighbourhoods rotated by 45 degrees.
-    for (int y = 0; y < oh; y += 2) {
-        for (int x = 0; x < ow; x += 2) {
-            for (int sx = 0; sx < 4; sx++)
-                for (int sy = 0; sy < 4; sy++) m[sx][sy] = dst(sx + sy - 2 + x, sx - sy + y);
-            const double right = interpolate(m, kRotatedWeights, kW3, kW4);
-            for (int sx = 0; sx < 4; sx++)
-                for (int sy = 0; sy < 4; sy++) m[sx][sy] = dst(sx + sy - 3 + x, sx - sy + 1 + y);
-            const double below = interpolate(m, kRotatedWeights, kW3, kW4);
-            out[y][x + 1] = right;
-            out[y + 1][x] = below;
-        }
-    }
-    // Refine every pixel, from the bottom right.
-    for (int y = oh - 1; y >= 0; y--) {
-        for (int x = ow - 1; x >= 0; x--) {
-            for (int sx = 0; sx < 4; sx++)
-                for (int sy = 0; sy < 4; sy++) m[sx][sy] = dst(x + sx - 2, y + sy - 2);
-            out[y][x] = interpolate(m, kEdgeWeights, kW1, kW2);
-        }
+    for (int y = 0; y < out.height; y++) {
+        const float from = (float(y) + 0.5f) / float(scale) - 0.5f;
+        const int first = int(std::floor(from)) - 1;
+        for (int i = first; i < first + 4; i++)
+            for (int x = 0; x < out.width; x++) out.at(x, y) += weight(from - float(i)) * rows.clamped(x, i);
     }
     return out;
 }
 
-// The glyph kScale times larger as RGBA, white with its intensity as alpha (R = G = B = A) as RT64
-// decodes the original I8 texture. The glyph is enlarged with empty pixels around it, so a stroke in
-// its last column ends with its own falloff inside that column instead of running into the
-// texture's edge. Super-xBR keeps each pixel's value at its block's top left, where the N64 samples
-// it, so the pack draws it without RT64's half-texel shift.
-std::vector<uint8_t> enlarge(const Glyph& glyph, int& out_width, int& out_height) {
-    Image img(glyph.rows + 2 * kPad, std::vector<double>(glyph.stride + 2 * kPad, 0.0));
-    for (int y = 0; y < glyph.rows; y++)
-        for (int x = 0; x < glyph.stride; x++) img[y + kPad][x + kPad] = glyph.image[size_t(y) * glyph.stride + x];
-    for (int factor = 1; factor < kScale; factor *= 2) {
-        img = double_size(img);
+// The step along each pixel's stroke, shorter where no one direction stands out (a corner, a dot).
+struct Strokes {
+    Plane dx;
+    Plane dy;
+};
+
+Strokes find_strokes(const Plane& plane) {
+    const Plane soft = blurred(plane, kGradientBlur);
+    Plane xx(plane.width, plane.height), yy = xx, xy = xx;
+    for (int y = 0; y < plane.height; y++) {
+        for (int x = 0; x < plane.width; x++) {
+            const float dx = (soft.clamped(x + 1, y) - soft.clamped(x - 1, y)) / 2;
+            const float dy = (soft.clamped(x, y + 1) - soft.clamped(x, y - 1)) / 2;
+            xx.at(x, y) = dx * dx;
+            yy.at(x, y) = dy * dy;
+            xy.at(x, y) = dx * dy;
+        }
     }
+    xx = blurred(xx, kDirectionBlur);
+    yy = blurred(yy, kDirectionBlur);
+    xy = blurred(xy, kDirectionBlur);
+
+    Strokes strokes{Plane(plane.width, plane.height), Plane(plane.width, plane.height)};
+    for (int y = 0; y < plane.height; y++) {
+        for (int x = 0; x < plane.width; x++) {
+            const float difference = xx.at(x, y) - yy.at(x, y), cross = 2 * xy.at(x, y);
+            // 0 where edges run every way, 1 where they all run one way.
+            const float certainty = std::sqrt(difference * difference + cross * cross) / (xx.at(x, y) + yy.at(x, y) + 1e-6f);
+            // Across the strongest gradient is along the stroke.
+            const float angle = 0.5f * std::atan2(cross, difference) + 1.5707963f;
+            strokes.dx.at(x, y) = std::cos(angle) * certainty * kStrokeStep;
+            strokes.dy.at(x, y) = std::sin(angle) * certainty * kStrokeStep;
+        }
+    }
+    return strokes;
+}
+
+// Each pixel averaged with the ones before and after it along its stroke, which straightens the
+// stroke's edges without rounding it off.
+Plane smoothed(const Plane& plane, const Strokes& strokes) {
+    float weights[kStrokeSamples + 1];
+    float total = 0;
+    for (int i = 0; i <= kStrokeSamples; i++) {
+        weights[i] = std::exp(-0.125f * float(i * i));
+        total += i == 0 ? weights[i] : 2 * weights[i];
+    }
+    Plane out(plane.width, plane.height);
+    for (int y = 0; y < plane.height; y++) {
+        for (int x = 0; x < plane.width; x++) {
+            const float dx = strokes.dx.at(x, y), dy = strokes.dy.at(x, y);
+            float sum = weights[0] * plane.at(x, y);
+            for (int i = 1; i <= kStrokeSamples; i++)
+                sum += weights[i] * (plane.sample(float(x) + dx * float(i), float(y) + dy * float(i)) +
+                                     plane.sample(float(x) - dx * float(i), float(y) - dy * float(i)));
+            out.at(x, y) = sum / total;
+        }
+    }
+    return blurred(out, kSmoothing);
+}
+
+float cut(float level) {
+    return std::clamp((level - kEdge) / kEdgeSoftness + 0.5f, 0.0f, 1.0f);
+}
+
+// How much of each of the ROM glyph's texels the shape cut from `levels` covers.
+Plane coverage(const Plane& levels) {
+    Plane out(levels.width / kWorkScale, levels.height / kWorkScale);
+    for (int y = 0; y < levels.height; y++)
+        for (int x = 0; x < levels.width; x++)
+            out.at(x / kWorkScale, y / kWorkScale) += cut(levels.at(x, y)) / float(kWorkScale * kWorkScale);
+    return out;
+}
+
+// The glyph kScale times larger as RGBA, white with its shape as alpha. The colour stops at the
+// font's own brightest intensity, as in the original, where it is also the alpha.
+std::vector<uint8_t> enlarge(const Glyph& glyph, int& out_width, int& out_height) {
+    Plane texels(glyph.stride + 2 * kPad, glyph.rows + 2 * kPad);
+    for (int y = 0; y < glyph.rows; y++)
+        for (int x = 0; x < glyph.stride; x++)
+            texels.at(x + kPad, y + kPad) = float(glyph.image[size_t(y) * glyph.stride + x]) / float(kFull);
+
+    Plane levels = enlarged(texels, kWorkScale);
+    Strokes strokes = find_strokes(levels);
+    levels = smoothed(levels, strokes);
+    for (int round = 1; round <= kRounds; round++) {
+        Plane missing = coverage(levels);
+        for (size_t i = 0; i < missing.values.size(); i++) missing.values[i] = texels.values[i] - missing.values[i];
+        const Plane correction = enlarged(missing, kWorkScale);
+        for (size_t i = 0; i < levels.values.size(); i++) levels.values[i] += kCorrection * correction.values[i];
+        if (round % kDirectionRounds == 0) strokes = find_strokes(levels);
+        levels = smoothed(levels, strokes);
+    }
+    levels = enlarged(levels, kScale / kWorkScale);
+
     out_width = glyph.stride * kScale;
     out_height = glyph.rows * kScale;
     const int edge = kPad * kScale;
     std::vector<uint8_t> rgba(size_t(out_width) * out_height * 4);
     for (int y = 0; y < out_height; y++) {
         for (int x = 0; x < out_width; x++) {
-            const double c = std::nearbyint(img[y + edge][x + edge]);  // ties to even, as Python's round
-            const uint8_t v = uint8_t(std::clamp(c, 0.0, 255.0));
+            const uint8_t alpha = uint8_t(std::lround(cut(levels.at(x + edge, y + edge)) * 255));
             uint8_t* px = &rgba[(size_t(y) * out_width + x) * 4];
-            px[0] = px[1] = px[2] = px[3] = v;
+            px[0] = px[1] = px[2] = std::min(alpha, uint8_t(kFull));
+            px[3] = alpha;
         }
     }
     return rgba;
@@ -239,7 +325,8 @@ std::shared_ptr<RT64::FileSystem> make_pack(std::span<const uint8_t> rom) {
         const std::vector<uint8_t> rgba = enlarge(glyphs[i], width, height);
         char name[32];
         std::snprintf(name, sizeof(name), "font/glyph_%02zu.png", i);
-        pack->add(name, hash(glyphs[i]), width, height, rgba.data());
+        // "half": the shape is centred on the ROM's texels, unlike the sharper menus' Super-xBR.
+        pack->add(name, hash(glyphs[i]), memory_pack::Pack::encode_png(width, height, rgba.data()), "half");
     }
     pack->finish();
     return pack;

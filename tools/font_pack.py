@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build an RT64 texture pack template for the game's font glyphs, and check their hashes.
 
-The game makes its Super-xBR pack itself from the ROM at start
+The game makes its sharper font itself from the ROM at start
 (src/enhancements/sharp_font/sharp_font.cpp; CONKER_DUMP_SHARP_FONT writes it out). This writes
 the glyphs enlarged with each pixel repeated, as a starting point for new art, and checks the
 glyph hashes against a texture dump.
