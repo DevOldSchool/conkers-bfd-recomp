@@ -1924,7 +1924,10 @@ TAKES = {
          (40, 1), (14, 1), (14, 1), (35, 2), (35, 1), (35, 3), (35, 5), (35, 7), (35, 12), (35, 13), (35, 6),
          (35, 21), (35, 14), (35, 10), (35, 21), (35, 15), (35, 11), (35, 23)),
         ((47, 164), (47, 165), (38, 145), (38, 146), (28, 147), (28, 148), (28, 150), (28, 149), (14, 152),
-         (14, 154), (40, 156), (14, 155), (35, 161), (35, 162)), (2265, 1040, -75)),
+         (14, 154), (40, 156), (14, 155), (35, 161), (35, 162)), (2265, 1040, -75),
+        # The game over film cannot be skipped any more and ends sooner than in the recording. Put back the
+        # clock, the random seed and the blink timers of the first four characters once the level restarts.
+        ((28108, 3, 261882562, *"-----", 66, 94, 80, 62, *"-" * 22),)),
     # Leaves out the two failed attempts. The clock and random state go on as if they had been played.
     "countdown": Take(
         "its-war-countdown", "Beat the lasers before the time runs out and reach the beach", 4489,
@@ -1932,11 +1935,11 @@ TAKES = {
         ((27, 4),),
         ((27, 143),), (-952, -273, 3916), ((1629, 2811, 5138090109),)),
     "peace-at-last": Take(
-        "its-war-peace-at-last", "Leave the beach, play the whole Heist and return to the title", 27864,
+        "its-war-peace-at-last", "Leave the beach, play the whole Heist and return to the title", 37560,
         (29, 4, 19, 59, 57, 54, 58, 64, 24, 29, 33),
         ((4, 4), (19, 16), (59, 1), (57, 4), (57, 5), (54, 1), (54, 7), (54, 1), (54, 7), (54, 5), (54, 8),
          (54, 9), (54, 4), (58, 1), (64, 8), (64, 10), (64, 2), (64, 2), (64, 5), (64, 1), (64, 3), (64, 1),
-         (64, 3), (64, 1), (64, 4), (64, 18), (24, 16)),
+         (64, 3), (64, 1), (64, 4), (64, 18), (24, 16), (24, 17), (24, 18), (24, 19)),
         ((4, 141), (19, 160), (59, 42), (57, 175), (57, 176), (54, 177), (58, 178), (64, 180), (64, 181),
          (64, 182)), (0, 0, -491)),
 }

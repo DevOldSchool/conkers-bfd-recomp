@@ -116,9 +116,8 @@ a jump or a cut puts the enemies or props somewhere else, the section was played
 again to suit: the dung beetles, the cheese run, the Haybot fight, the poo
 balls, the cogs, the raptor ride, the corn boss, the rock men in the club and
 the villagers Count Batula wants. Both die once on purpose, in the lava
-race, to cover Gregg's first visit. Neither route skips the final film:
-skipping it with L counts as a death, which leads back to the boss, or to a
-game over on the last life. What is left is mostly fights, rides and waits for
+race, to cover Gregg's first visit. The final film plays in full, as it cannot
+be skipped. What is left is mostly fights, rides and waits for
 the game itself. Both replay as fast as the machine allows, so give them a
 quiet one. `all` leaves both out. Run them before a release. A failure names
 the first room, event or 10-second waypoint that differs from the good run.
@@ -383,8 +382,7 @@ recording's two failed attempts by moving the clock and random seed on.
 ### Heist
 
 `peace-at-last` selects Peace At Last! once and plays The Windmill's Dead,
-Enter The Vertex and The Vault, then the ending back to the title. The
-recorded skip timing also skips the start of the ending. The separate `ending` check watches it.
+Enter The Vertex and The Vault, then watches the ending back to the title.
 
 ### Continuing a recording
 
