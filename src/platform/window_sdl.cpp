@@ -24,6 +24,7 @@
 
 #include "enhancements/object_inspector/object_inspector.hpp"
 #include "enhancements/free_camera/free_camera.hpp"
+#include "runtime/replay_controls.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/hang_watch.hpp"
 #include "platform/input_sdl.hpp"
@@ -284,6 +285,16 @@ bool is_fullscreen_toggle(const SDL_KeyboardEvent& key) {
            (code == SDL_SCANCODE_F && (mod & KMOD_GUI) && (mod & KMOD_CTRL));
 }
 
+// The replay controls' number keys (runtime/replay_controls.hpp). Held down, only the one-frame key repeats.
+void replay_key(const SDL_KeyboardEvent& key) {
+    const int number = key.keysym.scancode - SDL_SCANCODE_1 + 1;
+    constexpr int kOneFrame = 7;
+    if (number >= 1 && number <= 9 && (key.repeat == 0 || number == kOneFrame) &&
+        (key.keysym.mod & (KMOD_GUI | KMOD_ALT | KMOD_CTRL)) == 0) {
+        conker::replay_controls::press(number);
+    }
+}
+
 // CONKER_DISPLAY_SWITCH=<ms>:<mode>[,...] asks for a display mode (windowed, borderless or
 // fullscreen) that many milliseconds after start, as the shortcuts would, so mode changes can be
 // tested by script (docs/diagnostics.md).
@@ -484,7 +495,7 @@ void update_gfx(void* /*gfx_data*/) {
     // when the picture holds. After the session the plain title comes back.
     if (g_window != nullptr) {
         static std::string shown;
-        const std::string status = conker::net::active() ? conker::net::title_status() : std::string();
+        const std::string status = conker::net::active() ? conker::net::title_status() : conker::replay_controls::title();
         if (status != shown) {
             shown = status;
             SDL_SetWindowTitle(g_window, status.empty() ? kWindowTitle : (std::string(kWindowTitle) + " - " + status).c_str());
@@ -505,10 +516,14 @@ void update_gfx(void* /*gfx_data*/) {
         if (event.type == SDL_KEYDOWN && is_fullscreen_toggle(event.key)) {
             conker::display::request(conker::display::current() == Mode::Windowed ? g_screen_mode : Mode::Windowed);
         }
+        if (event.type == SDL_KEYDOWN) {
+            replay_key(event.key);
+        }
         conker::lobby_ui::handle_event(event);
         conker::input::handle_event(event);
     }
     conker::lobby_ui::update();
+    conker::replay_controls::update();
     run_scheduled_switches();
     if (Mode mode; conker::display::take_request(&mode)) {
         g_changing_requests = conker::display::mode_requests();

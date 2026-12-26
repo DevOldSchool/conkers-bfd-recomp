@@ -346,6 +346,11 @@ recompiled functions that called it.
   32-bit frame number) for a block that differs only now and then. The
   hashes, dumps and watch are taken from one copy of RDRAM, so they agree
   even where another thread is writing.
+* `CONKER_REPLAY_CONTROLS=<folder>` lets the number keys pause an offline
+  fixed-step replay and move between its sub-chapters, named in the folder's
+  `stops.txt` (src/runtime/replay_controls.hpp). `CONKER_REPLAY_KEYS` presses
+  those keys by script. `tools/playthrough.py whole-game` sets both up. See
+  [the playthrough tests](../tests/playthrough/README.md).
 * `CONKER_SNAPSHOT_SAVE=<frame>:<file>` writes a snapshot of the game at
   the start of that frame (src/runtime/snapshot.hpp) and
   `CONKER_SNAPSHOT_LOAD=<file>` puts one in place at frame 3, after which

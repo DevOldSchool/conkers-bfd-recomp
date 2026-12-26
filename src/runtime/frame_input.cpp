@@ -19,6 +19,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "recomp.h"
@@ -40,6 +41,7 @@
 #include "net/net_play.hpp"
 #include "runtime/state_hash.hpp"
 #include "ultramodern/ultramodern.hpp"
+#include "runtime/replay_controls.hpp"
 #include "runtime/snapshot.hpp"
 
 namespace conker::trace { void game_frame(uint32_t frame); }
@@ -814,21 +816,24 @@ constexpr uint32_t kCutscenePlaying = 0x800C35EA;
 constexpr uint32_t kSkipFade = 0x800C3C88;
 constexpr uint32_t kPreviousButtons = 0x800BE700;
 
+// What test_in_cutscene remembers from one frame to the next.
+struct CutsceneTrace {
+    int last_scene = -1, last_script = -1;
+    bool skipped = false, opening = false, between_scenes = false;
+} g_cutscene_trace;
+
 bool test_in_cutscene(uint8_t* rdram, uint32_t frame) {
     // Slot zero, sampled before input. A skip counts only if func_1501E1B4 actually
     // starts its fade. A script can lead directly into another without an idle frame.
     const int scene = MEM_W(0, kseg0(0x800BE9F0));
     const int script = test_story_playing(rdram) && MEM_BU(0, kseg0(kCutscenePlaying)) == 1
                            ? MEM_BU(0, kseg0(0x800C35E8)) : -1;
-    static int last_scene = -1, last_script = -1;
-    static bool skipped = false;
+    auto& [last_scene, last_script, skipped, opening, between_scenes] = g_cutscene_trace;
     // New Game has no player control until Hungover. A single idle frame
     // between the throne, pub and walk home is part of the preceding script.
     // Skipping from the throne omits the other loads and their idle frames.
-    static bool opening = false;
     if (last_scene == 29 && scene == 24 && script == 1) opening = true;
     if (scene != 24 && scene != 29 && scene != 6) opening = false;
-    static bool between_scenes = false;
     between_scenes = opening && !between_scenes && script < 0 && last_script >= 0 && last_scene == scene;
     if (between_scenes) return true;
     if (last_scene != scene || last_script != script) {
@@ -850,6 +855,49 @@ bool test_in_cutscene(uint8_t* rdram, uint32_t frame) {
 // random numbers of its own in between, which depend on where in its tune it is. More are drawn between there
 // and the characters' turn on one frame in ten, so there is a second seed for test_actors.
 std::optional<uint64_t> g_test_seed, g_test_actor_seed;
+// Only a test replay has these, so a player's snapshots stay as they are.
+const bool g_test_snapshot_fields = [] {
+    if (!std::getenv("CONKER_TEST_CUTS")) return false;
+    const auto add_seed = [](const char* name, std::optional<uint64_t>& seed) {
+        conker::snapshot::add(name, [&seed] {
+            const uint64_t words[] = {seed.has_value(), seed.value_or(0)};
+            const auto* bytes = reinterpret_cast<const uint8_t*>(words);
+            return std::vector<uint8_t>(bytes, bytes + sizeof(words));
+        }, [](const std::vector<uint8_t>& bytes) { return bytes.size() == 16; },
+        [&seed](const std::vector<uint8_t>& bytes) {
+            uint64_t words[2];
+            std::memcpy(words, bytes.data(), sizeof(words));
+            seed = words[0] ? std::optional(words[1]) : std::nullopt;
+            return true;
+        });
+    };
+    add_seed("frame_input.test_seed", g_test_seed);
+    add_seed("frame_input.test_actor_seed", g_test_actor_seed);
+    conker::snapshot::add("frame_input.cutscene_trace", &g_cutscene_trace, sizeof(g_cutscene_trace));
+    return true;
+}();
+
+// A file of rows that each start with an input number, read in order. After the replay controls moved the
+// run, start_from makes the next row the first one at or after that input.
+class ReplayRows {
+public:
+    explicit ReplayRows(const char* path) : file_(path, std::ios::binary) {}
+    bool next(std::string& line) { return static_cast<bool>(std::getline(file_, line)); }
+    void start_from(uint32_t input) {
+        file_.clear();
+        file_.seekg(0);
+        std::streamoff at = 0;
+        for (std::string line; std::getline(file_, line); at += static_cast<std::streamoff>(line.size()) + 1) {
+            if (std::strtoul(line.c_str(), nullptr, 10) >= input) break;
+        }
+        file_.clear();
+        file_.seekg(at);
+    }
+
+private:
+    std::ifstream file_;
+};
+uint32_t g_cuts_from = 0, g_teleports_from = 0;  // the input to start_from, once
 std::ofstream g_test_poses;
 std::string g_test_pose_start, g_test_pose_end;
 constexpr uint32_t kRandomSeed = 0x800885B0;  // func_150ADA20's, 64 bits with the high word first
@@ -922,8 +970,12 @@ float test_float(uint8_t* rdram, uint32_t address) {
 void test_cuts(uint8_t* rdram, uint32_t input) {
     static const char* path = std::getenv("CONKER_TEST_CUTS");
     if (!path) return;
-    static std::ifstream file(path);
+    static ReplayRows file(path);
     static uint32_t next = 0, frames = 0;
+    if (g_cuts_from) {
+        file.start_from(std::exchange(g_cuts_from, 0));
+        next = 0;
+    }
     static uint64_t seed = 0;
     static std::optional<uint64_t> actor_seed;
     // The game's frame counts, every actor's blink, Conker's health and then the words of camera_words.
@@ -931,7 +983,7 @@ void test_cuts(uint8_t* rdram, uint32_t input) {
     constexpr size_t kBlinks = std::size(kGameCounters), kHealthWord = kBlinks + kActors, kCamera = kHealthWord + 1;
     if (!next) {
         std::string line;
-        if (!std::getline(file, line)) return;
+        if (!file.next(line)) return;
         std::istringstream row(line);
         bool valid = static_cast<bool>(row >> next >> frames >> seed);
         actor_seed.reset();
@@ -1114,12 +1166,16 @@ unsigned test_slot(uint8_t* rdram, int model) {
 void test_teleports(uint8_t* rdram, uint32_t input) {
     static const char* path = std::getenv("CONKER_TEST_TELEPORTS");
     if (!path) return;
-    static std::ifstream file(path);
+    static ReplayRows file(path);
     static uint32_t next = 0;
     static conker::resume::Position to;
+    if (g_teleports_from) {
+        file.start_from(std::exchange(g_teleports_from, 0));
+        next = 0;
+    }
     if (!next) {
         std::string line;
-        if (!std::getline(file, line)) return;
+        if (!file.next(line)) return;
         std::istringstream row(line);
         to = {};
         const bool placed = static_cast<bool>(row >> next >> to.scene >> to.x >> to.y >> to.z);
@@ -1920,6 +1976,17 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     conker::my_view::frame(rdram, ctx);  // before the audio frame, which plays what it posts
     conker::frame_input::make_audio_frame(rdram, ctx);
     test_snapshot(rdram, ctx);
+    // The recorded clock is the replay's only here: the other modes count inputs apart from the frames.
+    if (conker::replay_controls::enabled() && test_cutscenes() == Cutscenes::Trace && !replay().empty()) {
+        const auto next_frame = [] {
+            std::lock_guard lock(g_mutex);
+            return g_record.frame + 1;
+        };
+        if (conker::replay_controls::frame(rdram, ctx, next_frame(), static_cast<uint32_t>(replay().size()))) {
+            g_cuts_from = g_teleports_from = next_frame();
+            g_test_pose_start.clear();
+        }
+    }
     {
         uint32_t next;
         {

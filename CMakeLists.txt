@@ -145,6 +145,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/runtime/memory.cpp
     src/runtime/settings_test.cpp
     src/runtime/snapshot.cpp
+    src/runtime/replay_controls.cpp
     src/runtime/overlays.cpp
     src/runtime/mod_data.cpp
     src/runtime/rsp.cpp

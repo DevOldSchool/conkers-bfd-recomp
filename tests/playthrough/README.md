@@ -106,14 +106,16 @@ python3 tools/playthrough.py whole-game --route long
 
 `whole-game` plays the same story in one process, from New Game to the credits,
 with no save and no CHAPTERS. Cash, lives and finished events carry over from
-section to section. The long route walks everywhere. The quick route is 291
-teleports past walking and waiting, and takes 61% of the long one's inputs. It
-skips the opening film. Failed attempts are left out of both: the wasted drink
-and rock men in Rock Solid, the lost lava race, the first death as the bat and
-the first try at the canyon in It's War. Where a jump puts the enemies or props somewhere else,
-the section was played again to suit: the dung beetles, the cheese run, the
-Haybot fight, the poo balls, the cogs, the corn boss, the rock men in the club
-and the villagers Count Batula wants. Both die once on purpose, in the lava
+section to section. The long route walks everywhere. The quick route is 294
+teleports past walking and waiting, and takes 60% of the long one's inputs. It
+skips the opening film. Failed attempts are left out of both: the missed shots
+at Clang's letter wheel, the two failed tries at taming the raptor, the wasted
+drink and rock men in Rock Solid, the lost lava race, the first death as the bat
+and the first try at the canyon in It's War. So are pause menus left open. Where
+a jump or a cut puts the enemies or props somewhere else, the section was played
+again to suit: the dung beetles, the cheese run, the Haybot fight, the poo
+balls, the cogs, the raptor ride, the corn boss, the rock men in the club and
+the villagers Count Batula wants. Both die once on purpose, in the lava
 race, to cover Gregg's first visit. Neither route skips the final film:
 skipping it with L counts as a death, which leads back to the boss, or to a
 game over on the last life. What is left is mostly fights, rides and waits for
@@ -124,6 +126,37 @@ the first room, event or 10-second waypoint that differs from the good run.
 Apart from the opening film, both routes visit the same rooms, finish the same
 story events and pick up the same cash, including the stacks at the top of The
 Bluff and on the Windy ledge.
+
+Add `--watch` to see either route in a window with sound, and move about in it
+with the number keys. The window's title says which sub-chapter it is in.
+
+```sh
+python3 tools/playthrough.py whole-game --route quick --watch
+python3 tools/playthrough.py whole-game --route long --watch
+```
+
+| Key | What it does |
+| --- | --- |
+| 1 | Next sub-chapter |
+| 2 | Start of this sub-chapter, or the one before in its first three seconds |
+| 3 | Pause |
+| 4 | Play, at normal speed |
+| 5 | Back about ten seconds, up to three minutes in all |
+| 6 | Faster without sound: x2, x4, x8, then normal again |
+| 7 | One frame, then pause |
+| 8 | Mark this spot, listed when the window closes and kept in `marks.txt` |
+| 9 | Smooth motion on or off |
+
+Smooth motion is the game's FRAME INTERPOLATION: it draws pictures in between, up
+to the display's rate, so a 60 Hz display shows 60 fps. The game still runs at 30
+fps. The recordings have one input for each of those frames, so they cannot play
+in the game's own 60 fps mode.
+
+A jump puts a snapshot of the same run in place, so it goes on exactly as it
+would have. Every headless `whole-game` run writes them, about 80 MB a route,
+under `build/playthrough/stops/`. They hold game memory: never commit or share
+them. A sub-chapter without one is reached by playing fast up to it. A run that
+was moved or closed early is reported as watched, not checked.
 
 The two routes share one file, `whole-game.xz`, written and read by
 [whole_game.py](../../tools/whole_game.py). They are made from separate

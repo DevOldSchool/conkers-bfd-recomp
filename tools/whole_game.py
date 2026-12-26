@@ -204,6 +204,26 @@ def load(name, path=FILE):
     return result
 
 
+def stops(entries, checks):
+    """Where each sub-chapter starts, as (input, name) in playing order: once the one before it has finished
+    and the game is in its scene."""
+    scenes = [tuple(row) for row in checks["scenes"]]
+    finished = {(scene, event): frame for frame, scene, event in checks["completed"]}
+    result = []
+    after = 0
+    for entry in sorted(entries, key=lambda entry: entry.route):
+        now = [scene for frame, scene in scenes if frame <= after]
+        if not now or now[-1] != entry.scene:
+            after = next((frame for frame, scene in scenes if frame > after and scene == entry.scene), None)
+            if after is None:
+                raise ValueError(f"the recording never enters {entry.name}")
+        if result and after <= result[-1][0]:
+            raise ValueError(f"{entry.name} does not start after {result[-1][1]}")
+        result.append((after, f"{entry.chapter}: {entry.name}"))
+        after = max(after, finished.get((entry.scene, entry.event), 0))
+    return result
+
+
 def check(expected, actual, distance=60):
     """Same rooms and finished events in the same order, and never far from the good run's path."""
     for name in ("scenes", "completed"):

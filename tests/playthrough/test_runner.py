@@ -810,17 +810,52 @@ class WholeGameTests(unittest.TestCase):
         inputs = {name: sum(last - first + 1 for first, last in route["ranges"]) for name, route in routes.items()}
         self.assertLess(inputs["quick"], inputs["long"] * 0.8)
 
+    def test_sub_chapters_start_in_their_scene(self):
+        entries = runner.chapters()
+        for name, route in whole_game.contents().items():
+            with self.subTest(route=name):
+                checks = route["checks"]
+                stops = whole_game.stops(entries, checks)
+                self.assertEqual([title for _, title in stops], [f"{e.chapter}: {e.name}" for e in entries])
+                frames = [frame for frame, _ in stops]
+                self.assertEqual(frames, sorted(set(frames)))
+                self.assertLess(frames[-1], sum(last - first + 1 for first, last in route["ranges"]))
+                for entry, frame in zip(entries, frames):
+                    self.assertEqual([s for at, s in checks["scenes"] if at <= frame][-1], entry.scene, entry.name)
+
+    def test_a_scene_never_entered_has_no_start(self):
+        with self.assertRaisesRegex(ValueError, "never enters"):
+            whole_game.stops(runner.chapters(), {"scenes": [[1, 37]], "completed": []})
+
+    def test_watching_checks_only_an_undisturbed_run(self):
+        moved = "[conker] replay controls: moved from input 5 to 9 (here)\n"
+        ended = "[conker] test exit at frame 6\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "marks.txt").write_text("old\ninput 5, here\n")
+            for log, expected in ((ended, True), (moved + ended, False), ("", False)):
+                (folder / "run.log").write_text(log)
+                process = SimpleNamespace(wait=lambda: 0)
+                with self.subTest(log=log), patch("builtins.print") as shown:
+                    self.assertEqual(runner.finish_watching(process, folder, folder, 1), expected)
+                    self.assertIn("input 5, here", shown.call_args.args[0])
+                    self.assertNotIn("  old", shown.call_args.args[0].splitlines())
+            with self.assertRaisesRegex(ValueError, "early exit"):
+                runner.finish_watching(SimpleNamespace(wait=lambda: 1), folder, folder, 2)
+
     def test_launch_starts_without_a_save(self):
         route = whole_game.load("quick", self.pack({"quick": ([[1, 6]], [], {})}))
         args = SimpleNamespace(binary="game", rom="rom")
         with tempfile.TemporaryDirectory() as tmp, patch.object(whole_game, "load", return_value=route), \
                 patch.object(runner.subprocess, "Popen") as start, \
+                patch.object(runner, "whole_game_controls", return_value=Path("controls")), \
                 patch.object(runner, "finish", side_effect=ValueError("stop")):
             start.return_value.poll.return_value = 0
             with self.assertRaisesRegex(ValueError, "stop"):
                 runner.play_whole_game(args, Path(tmp), "quick")
             env = start.call_args.kwargs["env"]
             self.assertEqual((env["CONKER_TEST_DEPTH"], env["CONKER_TEST_EXIT_AT"]), ("clear", "6"))
+            self.assertEqual(env["CONKER_REPLAY_CONTROLS"], "controls")
             self.assertEqual(list((Path(tmp) / "conker-recomp-data/saves").iterdir()), [])
             self.assertFalse((Path(tmp) / "cuts.log").exists())
             self.assertEqual((Path(tmp) / "pad.log").read_text().splitlines()[-1], f"6 12 {self.ROWS[-1]}")
@@ -835,6 +870,7 @@ class WholeGameTests(unittest.TestCase):
         for script, reason in ((16, "final film"), (19, "checked")):
             with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp, \
                     patch.object(whole_game, "load", return_value=route), patch.object(runner, "running"), \
+                    patch.object(runner, "whole_game_controls", return_value=Path("controls")), \
                     patch.object(runner, "finish", return_value=(log.format(script), [], [])), \
                     patch.object(runner, "trace"), \
                     patch.object(whole_game, "check", side_effect=ValueError("checked")), \

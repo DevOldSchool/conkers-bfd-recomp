@@ -7,6 +7,7 @@ from copy import copy
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from functools import partial
+import hashlib
 import itertools
 import json
 import math
@@ -82,7 +83,8 @@ def environment(folder):
 
 def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
            cutscenes=None, teleports=(), key_at=None, walk=(), beetles_at=None, marvin_at=None, pitchfork_at=None,
-           barry_at=None, buff_at=None, haybot_at=None, wires_at=None, pauses=(), clear_depth=False, speed=16):
+           barry_at=None, buff_at=None, haybot_at=None, wires_at=None, pauses=(), clear_depth=False, speed=16,
+           controls=None):
     (folder / "conker-recomp-data/saves").mkdir(parents=True, exist_ok=True)
     (folder / "pad.log").write_text(replay)
     env = environment(folder)
@@ -93,6 +95,10 @@ def launch(args, folder, replay, end, dumps=(), network=(), token=None, *,
         env.update(CONKER_DISPLAY="windowed", CONKER_TEST_ASPECT="292:216")
     if clear_depth:
         env["CONKER_TEST_DEPTH"] = "clear"
+    if controls:
+        env["CONKER_REPLAY_CONTROLS"] = str(controls)
+        if getattr(args, "keys", None):
+            env["CONKER_REPLAY_KEYS"] = args.keys
     if haybot_at:
         env["CONKER_TEST_HAYBOT_AT"] = str(haybot_at)
     if wires_at:
@@ -1992,16 +1998,53 @@ SHORTCUTS = {
 }
 
 
+CONTROLS = """Number keys, in the game's window (its title says where the replay is):
+  1 next sub-chapter    2 previous       3 pause        4 play
+  5 back 10 seconds     6 faster         7 one frame    8 mark this spot
+  9 smooth motion (60 fps or more) on or off"""
+
+
+def whole_game_controls(game, route):
+    """The folder of the replay's controls: its sub-chapters, their snapshots and the marks made. A new
+    recording gets a new one. The snapshots hold game memory, so it stays under build/."""
+    recording = hashlib.sha256(whole_game.FILE.read_bytes()).hexdigest()[:12]
+    folder = OUT / "stops" / f"{route}-{recording}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "stops.txt").write_text(
+        "".join(f"{at} {name}\n" for at, name in whole_game.stops(chapters(), game.checks)))
+    return folder
+
+
+def finish_watching(process, folder, controls, marked):
+    """Waits for as long as the window is open. True when the replay played from start to end by itself, so
+    it can be checked."""
+    code = process.wait()
+    log = (folder / "run.log").read_text(errors="replace")
+    marks = controls / "marks.txt"
+    if marks.exists() and len(new := marks.read_text().splitlines()[marked:]):
+        print("\n".join(["Marked:"] + [f"  {line}" for line in new] + [f"  (kept in {marks})"]), flush=True)
+    require(code == 0 and "[conker] heap damaged" not in log, f"early exit ({code})")
+    return "[conker] test exit at frame" in log and "[conker] replay controls: moved" not in log
+
+
 def play_whole_game(args, folder, route):
     game = whole_game.load(route)
     end = len(game.rows)
     # The recordings' port settings. Only their inputs differ from the opening's.
     header = [line for line in script(opening_pad(), 1).splitlines() if line.startswith("#")]
     pad = "\n".join(header + [f"{i} {2 * i} {row}" for i, row in enumerate(game.rows, 1)]) + "\n"
+    controls = whole_game_controls(game, route)
+    watch = getattr(args, "watch", False)
+    marks = controls / "marks.txt"
+    marked = len(marks.read_text().splitlines()) if marks.exists() else 0
+    if watch:
+        print(CONTROLS, flush=True)
     try:
         with running(args, folder, pad, end, cutscenes="trace", teleports=game.teleports, pauses=game.cuts,
-                     clear_depth=True, speed=64) as proc:
-            log, _, rows = finish(proc, folder, end, 900 + end // (20 if getattr(args, "watch", False) else 40))
+                     clear_depth=True, speed=64, controls=controls) as proc:
+            if watch and not finish_watching(proc, folder, controls, marked):
+                return dict(watched=True)
+            log, _, rows = finish(proc, folder, end, 900 + end // 40)
     finally:
         # Too large to keep with a failure's logs, and always the same.
         (folder / "cuts.log").unlink(missing_ok=True)
@@ -2134,7 +2177,9 @@ def run_case(args, case):
     outcome = "FAIL" if error else "PASS"
     seconds = round(time.monotonic() - start, 1)
     note = ""
-    if details:
+    if details.get("watched"):
+        outcome, note = "WATCHED", "not checked, as the run was moved or closed before its end"
+    elif details:
         note = f"{details['frames']} frames, {details['skipped']}/{details['scripts']} cutscenes skipped"
     print(f"{outcome} {name} ({seconds}s) {error or note}".rstrip(), flush=True)
     return dict(name=name, group=group, passed=not error, seconds=seconds, error=error, **details)
@@ -2159,7 +2204,9 @@ def main():
                         help="record or replay as played (default), request early skips, or watch in full. "
                              "Use all to check all three replay modes. Teleport shortcuts default to skip.")
     parser.add_argument("--route", choices=("quick", "long"), help="Story travel (default quick)")
-    parser.add_argument("--watch", action="store_true", help="play a route visibly at 1x with audio")
+    parser.add_argument("--watch", action="store_true",
+                        help="play a route visibly at 1x with audio. The number keys control whole-game")
+    parser.add_argument("--keys", help="whole-game: press the controls by script (CONKER_REPLAY_KEYS)")
     args = parser.parse_args()
     if args.cutscenes == "all" and not args.replay:
         parser.error("--cutscenes all needs --replay")
@@ -2283,7 +2330,7 @@ def main():
     labels = {"teleport": "Story shortcuts", "entry": "Subchapter starts", "story": "Story routes", "whole": "Whole game", "local": "Local matches",
               "online": "Loopback matches", "recording": "Recorded routes"}
     for group, label in labels.items():
-        subset = [r for r in results if r["group"] == group]
+        subset = [r for r in results if r["group"] == group and not r.get("watched")]
         if subset:
             summary.append(f"- {label} {sum(r['passed'] for r in subset)}/{len(subset)} passed")
     failed = [r["name"] for r in results if not r["passed"]]
