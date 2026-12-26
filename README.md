@@ -256,7 +256,7 @@ says how to turn it off. The details, and every setting, are in
 | [Consistent controls](docs/enhancements.md#consistent-controls) | The same controls across the game, as modern pads have them: the left stick moves, the right stick (or the mouse) turns the view or aims, everywhere, and up is up when looking, aiming, swimming and flying. The CONTROLS page inverts each, and turns off aiming more slowly through a zoomed sight (SLOW ZOOM AIM) | `CONKER_CONSISTENT_CONTROLS=0` |
 | [Your pad's buttons](docs/enhancements.md#your-pads-buttons) | The game's N64 button pictures (menus, tutorial bubbles, B pads) drawn as an Xbox or PlayStation pad's, as keys with the keyboard and mouse alone, or redrawn sharper | `CONKER_PAD_ICONS=0`; the debug menu can switch it |
 | [Sharper text](docs/enhancements.md#sharper-text) | The font redrawn with solid, clean edges from your ROM | `CONKER_SHARP_FONT=0` |
-| [Sharper menus](docs/enhancements.md#sharper-menus) | The menus' signs and headings, and the speech bubbles, enlarged with Super-xBR from your ROM | `CONKER_SHARP_MENUS=0` |
+| [Sharper menus](docs/enhancements.md#sharper-menus) | The menus' signs and headings redrawn from your ROM with clean edges, and the speech bubbles smoothed | `CONKER_SHARP_MENUS=0` |
 | [Texture packs](docs/enhancements.md#texture-packs) | RT64 replacement packs from `conker-recomp-data/texture_packs` | `CONKER_TEXTURE_PACKS=0` |
 | [60 fps](docs/enhancements.md#60-fps) | Starts a frame on every retrace instead of every second one | Off by default; FRAME RATE on the GRAPHICS page, or `CONKER_60FPS=1` |
 | [Frame interpolation](docs/enhancements.md#frame-interpolation) | Pictures drawn between the game's frames, up to the display's refresh rate (120 Hz and more) | Off by default; FRAME INTERPOLATION on the GRAPHICS page, or `CONKER_SMOOTH=1` |
@@ -316,7 +316,7 @@ license:
   versions.
 * The patches in `tools/patches` change those projects, and each is under
   the license of the project it patches.
-* The sharper menus use Hyllian's Super-xBR (MIT).
+* The sharper menus' speech bubbles use Hyllian's Super-xBR (MIT).
 
 Every packaged build carries these licenses, with the notices of the libraries
 compiled into it and a SOURCE.txt naming the exact commit it was built from

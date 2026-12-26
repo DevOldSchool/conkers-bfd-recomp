@@ -1,15 +1,15 @@
 // The menus' signs and headings are 32x32 RGBA32 tiles (src/enhancements/sharp_menus/menu_art.cpp),
 // drawn unfiltered, so at high resolutions they show as blocks. This enlarges each lettered sign
-// and heading, the joystick, the speakers and the pause menu's digits four times with Super-xBR,
-// keeping Rare's pixels and soft edges, and hands the tiles to RT64 as a texture pack in memory,
+// and heading, the joystick, the speakers and the pause menu's digits four times with straight,
+// clean edges (redraw.cpp), and hands the tiles to RT64 as a texture pack in memory,
 // keyed by the hash RT64 computes for each tile as the game loads it (TMEMHasher). Tiles drawn
 // side by side are enlarged together, so no seams show between them. The button prompts and the
 // multiplayer heads, player pieces and skulls are enlarged too, with the multiplayer menus' other icons
 // and two of the small statistics icons; the rest are left as they are: they lose their detail when
 // enlarged.
 //
-// The speech and thought bubbles are not menu art but come from the same resources, and are
-// enlarged the same way (kBubbles below).
+// The speech and thought bubbles are not menu art but come from the same resources. They are soft
+// round shapes, drawn filtered, and are enlarged with Super-xBR (kBubbles below).
 //
 // The pause menu's SAVE and LOAD signs (src/enhancements/sharp_menus/pause_signs.cpp) are made at
 // four times the size with the others, and keyed by the hash of the game-size tiles the pause
@@ -28,7 +28,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <future>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -60,20 +60,29 @@ struct Title {
     int first;
     int tiles;
     const char* name;
+    menu_art::Look look = menu_art::Look::Painted;
 };
+constexpr menu_art::Look kGlowing = menu_art::Look::Glowing, kPicture = menu_art::Look::Picture;
 
 constexpr Title kTitles[] = {
     // Selector table
     {2196, 1, "P1"}, {2197, 1, "P2"}, {2198, 1, "P3"}, {2199, 1, "P4"}, {2166, 1, "AI"},
-    {2003, 2, "CONT... unlit"}, {2005, 2, "CONT... lit"}, {2044, 2, "QUIT unlit"}, {2046, 2, "QUIT lit"},
+    {2003, 2, "CONT... unlit", kGlowing}, {2005, 2, "CONT... lit", kGlowing}, {2044, 2, "QUIT unlit", kGlowing},
+    {2046, 2, "QUIT lit", kGlowing},
     {1997, 2, "CHEATS"}, {1988, 1, "OFF"}, {1989, 1, "ON"},
-    {2039, 2, "PLAY unlit"}, {2041, 2, "PLAY lit"}, {2007, 2, "ERASE unlit"}, {2009, 2, "ERASE lit"},
-    {2066, 2, "SET-UP unlit"}, {2068, 2, "SET-UP lit"}, {2033, 1, "N unlit"}, {2034, 1, "N lit"},
-    {2095, 1, "Y unlit"}, {2096, 1, "Y lit"}, {2062, 2, "RESTART unlit"}, {2064, 2, "RESTART lit"},
-    {2048, 2, "RACE A unlit"}, {2050, 2, "RACE A lit"}, {2052, 2, "RACE B unlit"}, {2054, 2, "RACE B lit"},
-    {2076, 2, "TEMPLE unlit"}, {2078, 2, "TEMPLE lit"}, {2085, 2, "THE VAULT unlit"}, {2087, 2, "THE VAULT lit"},
-    {1984, 2, "TOTAL WAR unlit"}, {1986, 2, "TOTAL WAR lit"}, {1999, 2, "COLORS unlit"}, {2001, 2, "COLORS lit"},
-    {1990, 2, "BUNKER unlit"}, {1992, 2, "BUNKER lit"}, {2030, 3, "NEW GAME"},
+    {2039, 2, "PLAY unlit", kGlowing}, {2041, 2, "PLAY lit", kGlowing}, {2007, 2, "ERASE unlit", kGlowing},
+    {2009, 2, "ERASE lit", kGlowing},
+    {2066, 2, "SET-UP unlit", kGlowing}, {2068, 2, "SET-UP lit", kGlowing}, {2033, 1, "N unlit", kGlowing},
+    {2034, 1, "N lit", kGlowing},
+    {2095, 1, "Y unlit", kGlowing}, {2096, 1, "Y lit", kGlowing}, {2062, 2, "RESTART unlit", kGlowing},
+    {2064, 2, "RESTART lit", kGlowing},
+    {2048, 2, "RACE A unlit", kGlowing}, {2050, 2, "RACE A lit", kGlowing}, {2052, 2, "RACE B unlit", kGlowing},
+    {2054, 2, "RACE B lit", kGlowing},
+    {2076, 2, "TEMPLE unlit", kGlowing}, {2078, 2, "TEMPLE lit", kGlowing},
+    {2085, 2, "THE VAULT unlit", kGlowing}, {2087, 2, "THE VAULT lit", kGlowing},
+    {1984, 2, "TOTAL WAR unlit", kGlowing}, {1986, 2, "TOTAL WAR lit", kGlowing},
+    {1999, 2, "COLORS unlit", kGlowing}, {2001, 2, "COLORS lit", kGlowing},
+    {1990, 2, "BUNKER unlit", kGlowing}, {1992, 2, "BUNKER lit", kGlowing}, {2030, 3, "NEW GAME", kGlowing},
     {2186, 1, "LAPS"}, {2185, 1, "KILLS"}, {2149, 1, "SCORE"},
     {2108, 3, "HUNGOVER"}, {2126, 3, "WINDY"}, {2102, 3, "BATS TOWER"}, {2099, 3, "BARN BOYS"},
     {2117, 3, "SLOPRANO"}, {2123, 3, "UGA BUGA"}, {2120, 3, "SPOOKY"}, {2111, 3, "IT'S WAR"},
@@ -87,25 +96,30 @@ constexpr Title kTitles[] = {
     {2180, 3, "HEIST"}, {2188, 3, "MULTI"}, {2193, 3, "PAUSED"}, {2212, 3, "TANK"},
     // Pictures that enlarge well: the menus' joystick (its six animation frames) and the OPTIONS
     // menu's speakers
-    {2023, 1, "joystick 1"}, {2024, 1, "joystick 2"}, {2025, 1, "joystick 3"},
-    {2026, 1, "joystick 4"}, {2027, 1, "joystick 5"}, {2028, 1, "joystick 6"},
-    {2072, 2, "stereo"}, {2074, 2, "surround"}, {2029, 1, "mono"},
+    {2023, 1, "joystick 1", kPicture}, {2024, 1, "joystick 2", kPicture}, {2025, 1, "joystick 3", kPicture},
+    {2026, 1, "joystick 4", kPicture}, {2027, 1, "joystick 5", kPicture}, {2028, 1, "joystick 6", kPicture},
+    {2072, 2, "stereo", kPicture}, {2074, 2, "surround", kPicture}, {2029, 1, "mono", kPicture},
     // The coloured digits and dollar sign of the pause menu's money and lives (the digit table
     // D_80090074, drawn one tile per digit by func_151EADFC; the dollar sign by func_151EB06C)
-    {2226, 1, "digit 0"}, {2192, 1, "digit 1"}, {2219, 1, "digit 2"}, {2216, 1, "digit 3"},
-    {2178, 1, "digit 4"}, {2177, 1, "digit 5"}, {2210, 1, "digit 6"}, {2209, 1, "digit 7"},
-    {2176, 1, "digit 8"}, {2191, 1, "digit 9"}, {2038, 1, "dollar"},
+    {2226, 1, "digit 0", kPicture}, {2192, 1, "digit 1", kPicture}, {2219, 1, "digit 2", kPicture},
+    {2216, 1, "digit 3", kPicture},
+    {2178, 1, "digit 4", kPicture}, {2177, 1, "digit 5", kPicture}, {2210, 1, "digit 6", kPicture},
+    {2209, 1, "digit 7", kPicture},
+    {2176, 1, "digit 8", kPicture}, {2191, 1, "digit 9", kPicture}, {2038, 1, "dollar", kPicture},
     // Button prompts: the A and B buttons dark and lit, START, the red button and the four arrows
-    {2164, 1, "A unlit"}, {2165, 1, "A lit"}, {2168, 1, "B unlit"}, {2169, 1, "B lit"},
-    {2206, 1, "START"}, {2207, 1, "red button"}, {2167, 1, "arrows"},
+    {2164, 1, "A unlit", kPicture}, {2165, 1, "A lit", kPicture}, {2168, 1, "B unlit", kPicture},
+    {2169, 1, "B lit", kPicture},
+    {2206, 1, "START", kPicture}, {2207, 1, "red button", kPicture}, {2167, 1, "arrows", kPicture},
     // The multiplayer heads
-    {2215, 1, "Tediz head"}, {2211, 1, "SHC head"}, {2220, 1, "Uga Buga head"}, {2203, 1, "Raptor head"},
+    {2215, 1, "Tediz head", kPicture}, {2211, 1, "SHC head", kPicture}, {2220, 1, "Uga Buga head", kPicture},
+    {2203, 1, "Raptor head", kPicture},
     // The multiplayer player pieces: one purple figure and a group of blue ones
-    {2171, 1, "purple figure"}, {2187, 1, "blue figures"},
+    {2171, 1, "purple figure", kPicture}, {2187, 1, "blue figures", kPicture},
     // The multiplayer menus' other icons (selectors 52, 56, 57 and 61 to 64; the scales and
     // C buttons enlarge poorly and are left out)
-    {2172, 1, "rodent head"}, {2218, 1, "tank turret"}, {2202, 1, "radar"}, {2222, 1, "stopwatch"},
-    {2205, 1, "red arrows"}, {2116, 1, "mountains"}, {2114, 1, "money bag"},
+    {2172, 1, "rodent head", kPicture}, {2218, 1, "tank turret", kPicture}, {2202, 1, "radar", kPicture},
+    {2222, 1, "stopwatch", kPicture},
+    {2205, 1, "red arrows", kPicture}, {2116, 1, "mountains", kPicture}, {2114, 1, "money bag", kPicture},
 };
 
 // The small statistics icons are the 16x16 corners of two tiles, top left, top right, bottom left,
@@ -128,7 +142,7 @@ constexpr int kRareLogo = 2204;
 constexpr int kRareLogoSize = 16;
 
 // The small P1 to P4 badges (as on the multiplayer STATS screen) are the four 16x16 corners of one
-// tile, drawn one corner at a time. At 16 pixels Super-xBR has too little to go on, so each corner
+// tile, drawn one corner at a time. At 16 pixels there is too little to go on, so each corner
 // is the same badge's 32x32 version (resources 2196 to 2199) enlarged and fitted over the small
 // one's outline.
 constexpr int kSmallBadges = 2115;
@@ -183,7 +197,7 @@ std::optional<menu_art::Image> small_badges() {
         const menu_art::Box to = menu_art::opaque_box(corner, 100);
         const menu_art::Box from = menu_art::opaque_box(*large, 100);
         if (to.x1 == 0 || from.x1 == 0) return std::nullopt;
-        const menu_art::Image big = menu_art::super_xbr(*large, kScale);
+        const menu_art::Image big = menu_art::redraw(*large, menu_art::Look::Painted);
         const menu_art::Image fitted = menu_art::resize(
             big, {from.x0 * kScale, from.x1 * kScale, from.y0 * kScale, from.y1 * kScale},
             (to.x1 - to.x0) * kScale, (to.y1 - to.y0) * kScale);
@@ -203,7 +217,7 @@ menu_art::Image blocky(const menu_art::Image& image) {
     return out;
 }
 
-// A statistics icon tile four times larger, the chosen corners with Super-xBR.
+// A statistics icon tile four times larger, the chosen corners redrawn and the rest as blocks.
 std::optional<menu_art::Image> small_icons(const SmallIcons& icons) {
     const std::optional<menu_art::Image> tile = menu_art::load_row(icons.resource, 1);
     if (!tile) return std::nullopt;
@@ -213,7 +227,7 @@ std::optional<menu_art::Image> small_icons(const SmallIcons& icons) {
         const int cx = (i % 2) * kCorner, cy = (i / 2) * kCorner;
         menu_art::Image corner(kCorner, kCorner);
         for (int y = 0; y < kCorner; y++) std::copy_n(tile->at(cx, y + cy), kCorner * 4, corner.at(0, y));
-        const menu_art::Image big = icons.sharp[i] ? menu_art::super_xbr(corner, kScale) : blocky(corner);
+        const menu_art::Image big = icons.sharp[i] ? menu_art::redraw(corner, kPicture) : blocky(corner);
         for (int y = 0; y < big.height; y++) {
             std::copy_n(big.at(0, y), big.width * 4, out.at(cx * kScale, cy * kScale + y));
         }
@@ -315,7 +329,7 @@ std::optional<Replacement> rare_logo() {
             q[0] = p[0] * a, q[1] = p[1] * a, q[2] = p[2] * a, q[3] = p[3];
         }
     }
-    const menu_art::Image big = menu_art::super_xbr(image, kScale);
+    const menu_art::Image big = menu_art::redraw(image, kPicture);
     const std::vector<uint8_t> rgba = menu_art::to_rgba8(big);
     return Replacement{"menus/rare_logo.png", hash(stored, kSize),
                        memory_pack::Pack::encode_png(big.width, big.height, rgba.data())};
@@ -375,7 +389,7 @@ std::optional<menu_art::Image> death_skull() {
     std::vector<uint64_t> hashes;
     const std::optional<menu_art::Image> large = large_skull(hashes);
     if (!large) return std::nullopt;
-    return fit_death_skull(menu_art::super_xbr(*large, kScale), kScale);
+    return fit_death_skull(menu_art::redraw(*large, kPicture), kScale);
 }
 
 // The skull's four tiles, enlarged together so no seams show where they meet.
@@ -383,7 +397,7 @@ std::vector<Replacement> skull() {
     std::vector<uint64_t> hashes;
     const std::optional<menu_art::Image> whole = large_skull(hashes);
     if (!whole) return {};
-    const std::vector<uint8_t> rgba = menu_art::to_rgba8(menu_art::super_xbr(*whole, kScale));
+    const std::vector<uint8_t> rgba = menu_art::to_rgba8(menu_art::redraw(*whole, kPicture));
     const int size = kTile * kScale, width = size * 2;
     std::vector<Replacement> out;
     std::vector<uint8_t> tile(size_t(size) * size * 4);
@@ -407,6 +421,42 @@ std::string file_name(const char* title) {
         else if (!out.empty() && out.back() != '_') out += '_';
     }
     while (!out.empty() && out.back() == '_') out.pop_back();
+    return out;
+}
+
+// A sign or heading's tiles, enlarged together; none if the ROM does not have it.
+std::vector<Replacement> heading(const Title& title) {
+    const std::optional<menu_art::Image> row = menu_art::load_row(title.first, title.tiles);
+    if (!row) return {};
+    std::vector<uint64_t> hashes;
+    for (int k = 0; k < title.tiles; k++) hashes.push_back(hash(*menu_art::load_tile(title.first + k)));
+    return split(file_name(title.name), menu_art::redraw(*row, title.look), hashes);
+}
+
+// SAVE or LOAD, unlit and lit.
+std::vector<Replacement> pause_sign(pause_signs::Sign sign) {
+    const pause_signs::Signs* signs = pause_signs::get();
+    const std::optional<std::array<menu_art::Image, 2>> large = pause_signs::large(sign);
+    if (!signs || !large) return {};
+    std::vector<Replacement> out;
+    for (const pause_signs::Variant variant : {pause_signs::kUnlit, pause_signs::kLit}) {
+        const std::string name = std::string(sign == pause_signs::kSave ? "save" : "load") +
+                                 (variant == pause_signs::kUnlit ? "_unlit" : "_lit");
+        const auto& tiles = signs->tiles[sign][variant];
+        for (Replacement& r : split(name, (*large)[variant], {hash(tiles[0]), hash(tiles[1])})) out.push_back(std::move(r));
+    }
+    return out;
+}
+
+// `image` as the replacement for the single tile `resource`.
+std::vector<Replacement> tile_replacement(const char* name, const std::optional<menu_art::Image>& image, int resource) {
+    if (!image) return {};
+    return split(name, *image, {hash(*menu_art::load_tile(resource))});
+}
+
+std::vector<Replacement> only(std::optional<Replacement> replacement) {
+    std::vector<Replacement> out;
+    if (replacement) out.push_back(std::move(*replacement));
     return out;
 }
 
@@ -438,70 +488,45 @@ std::string sprite_name(int resource) {
 }
 
 std::shared_ptr<RT64::FileSystem> make_pack() {
-    // The signs are independent, so they are made on every core; SAVE and LOAD alongside.
-    std::future<const pause_signs::Signs*> signs = std::async(std::launch::async, pause_signs::get);
-    std::vector<std::optional<std::vector<Replacement>>> made(std::size(kTitles));
+    // The pictures are independent, so each is a job, and several are made at once.
+    using Made = std::vector<Replacement>;
+    std::vector<std::function<Made()>> jobs;
+    for (const pause_signs::Sign sign : {pause_signs::kSave, pause_signs::kLoad}) {  // the longest first
+        jobs.push_back([sign] { return pause_sign(sign); });
+    }
+    jobs.push_back(skull);
+    jobs.push_back([] { return tile_replacement("death_skull", death_skull(), kDeathSkull); });
+    jobs.push_back([] { return tile_replacement("small_badges", small_badges(), kSmallBadges); });
+    for (const SmallIcons& icons : kSmallIcons) {
+        jobs.push_back([&icons] { return tile_replacement(icons.name, small_icons(icons), icons.resource); });
+    }
+    jobs.push_back([] { return only(rare_logo()); });
+    for (const Bubble& b : kBubbles) jobs.push_back([&b] { return only(bubble(b)); });
+    const size_t first_title = jobs.size();
+    for (const Title& title : kTitles) jobs.push_back([&title] { return heading(title); });
+
+    std::vector<Made> made(jobs.size());
     std::atomic<size_t> next{0};
     std::vector<std::thread> workers;
-    for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); i++) {
+    // Two cores are left for the game, which is starting meanwhile.
+    for (unsigned i = 0; i < std::max(3u, std::thread::hardware_concurrency()) - 2; i++) {
         workers.emplace_back([&] {
-            for (size_t t = next++; t < std::size(kTitles); t = next++) {
-                const Title& title = kTitles[t];
-                const std::optional<menu_art::Image> row = menu_art::load_row(title.first, title.tiles);
-                if (!row) continue;
-                std::vector<uint64_t> hashes;
-                for (int k = 0; k < title.tiles; k++) hashes.push_back(hash(*menu_art::load_tile(title.first + k)));
-                made[t] = split(file_name(title.name), menu_art::super_xbr(*row, kScale), hashes);
-            }
+            for (size_t j = next++; j < jobs.size(); j = next++) made[j] = jobs[j]();
         });
     }
     for (std::thread& worker : workers) worker.join();
 
-    auto pack = std::make_shared<memory_pack::Pack>();
-    const size_t missing = size_t(std::count(made.begin(), made.end(), std::nullopt));
-    if (missing == made.size()) {
+    const size_t missing = size_t(std::count_if(made.begin() + first_title, made.end(), [](const Made& m) { return m.empty(); }));
+    if (missing == std::size(kTitles)) {
         std::fprintf(stderr, "[conker] sharp menus: no menu art in the ROM where it should be; left as it is\n");
         return nullptr;
     }
     if (missing > 0) {
-        std::fprintf(stderr, "[conker] sharp menus: %zu of %zu signs missing from the ROM\n", missing, made.size());
+        std::fprintf(stderr, "[conker] sharp menus: %zu of %zu signs missing from the ROM\n", missing, std::size(kTitles));
     }
-    for (auto& title : made) {
-        if (!title) continue;
-        for (Replacement& r : *title) pack->add(r.path, r.hash, std::move(r.png));
-    }
-    if (const std::optional<menu_art::Image> badges = small_badges()) {
-        for (Replacement& r : split("small_badges", *badges, {hash(*menu_art::load_tile(kSmallBadges))})) {
-            pack->add(r.path, r.hash, std::move(r.png));
-        }
-    }
-    for (const SmallIcons& icons : kSmallIcons) {
-        if (const std::optional<menu_art::Image> tile = small_icons(icons)) {
-            for (Replacement& r : split(icons.name, *tile, {hash(*menu_art::load_tile(icons.resource))})) {
-                pack->add(r.path, r.hash, std::move(r.png));
-            }
-        }
-    }
-    if (std::optional<Replacement> r = rare_logo()) pack->add(r->path, r->hash, std::move(r->png));
-    for (Replacement& r : skull()) pack->add(r.path, r.hash, std::move(r.png));
-    if (const std::optional<menu_art::Image> death = death_skull()) {
-        for (Replacement& r : split("death_skull", *death, {hash(*menu_art::load_tile(kDeathSkull))})) {
-            pack->add(r.path, r.hash, std::move(r.png));
-        }
-    }
-    for (const Bubble& b : kBubbles) {
-        if (std::optional<Replacement> r = bubble(b)) pack->add(r->path, r->hash, std::move(r->png));
-    }
-    if (const pause_signs::Signs* made_signs = signs.get()) {
-        const char* names[2][2] = {{"save_unlit", "save_lit"}, {"load_unlit", "load_lit"}};
-        for (int sign = 0; sign < 2; sign++) {
-            for (int variant = 0; variant < 2; variant++) {
-                const auto& tiles = made_signs->tiles[sign][variant];
-                for (Replacement& r : split(names[sign][variant], made_signs->large[sign][variant], {hash(tiles[0]), hash(tiles[1])})) {
-                    pack->add(r.path, r.hash, std::move(r.png));
-                }
-            }
-        }
+    auto pack = std::make_shared<memory_pack::Pack>();
+    for (Made& pictures : made) {
+        for (Replacement& r : pictures) pack->add(r.path, r.hash, std::move(r.png));
     }
     pack->finish();
     return pack;

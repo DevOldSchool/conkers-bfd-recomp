@@ -27,7 +27,8 @@
 // CONKER_TEXTURE_PACKS=0 loads none. Before them come the built-in sharper font and menus, made from
 // the ROM (src/enhancements/sharp_font/sharp_font.cpp, src/enhancements/sharp_menus/sharp_menus.cpp),
 // so a pack can replace them. They load with the first graphics task, once the game has loaded the
-// ROM. With an Xbox or PlayStation pad or the keyboard, its button pictures come after the user's
+// ROM, except the menus and button pictures: those take a second or two to make, so they join while
+// the game starts (change_packs). With an Xbox or PlayStation pad or the keyboard, its button pictures come after the user's
 // packs too, so they win over a pack's N64 buttons (src/enhancements/pad_icons/pad_icons.cpp),
 // whatever the OPTIONS menu's text choice. When the pad changes only its pictures are replaced
 // (change_packs), as loading an HD pack again stops the game for a moment. CONKER_DUMP_TEXTURES=<dir> writes each texture the game
@@ -343,7 +344,7 @@ using PadKey = std::tuple<int, bool, conker::pad_icons::Shown>;
 struct Packs {
     std::shared_ptr<conker::soft_glows::Pack> glows;
     std::shared_ptr<RT64::FileSystem> font;
-    std::shared_ptr<RT64::FileSystem> menus;
+    std::shared_future<std::shared_ptr<RT64::FileSystem>> menus;  // being made while the game starts
     // By Style, camera swap and the controls shown (pad_icons::shown), made when first wanted.
     std::map<PadKey, std::shared_ptr<RT64::FileSystem>> buttons;
     // The user's packs' pictures of the B pads in those, the same way (made while the packs are on).
@@ -356,16 +357,22 @@ struct Packs {
     bool pack_art_made = false;
 };
 
+// How much of the art that takes long to make is in use. The game starts with none of it; then the
+// menus join, which the title shows, and then the button pictures.
+enum class Art { None, Menus, Buttons };
+
 Packs find_packs() {
     Packs packs;
+    packs.menus = std::async(std::launch::async, [] {
+        std::shared_ptr<RT64::FileSystem> menus;
+        if (conker::sharp_menus::enabled()) menus = conker::sharp_menus::make_pack();
+        if (menus) conker::sharp_menus::dump_pack(*menus);
+        return menus;
+    }).share();
     packs.glows = conker::soft_glows::make_pack();
     if (conker::sharp_font::enabled()) {
         packs.font = conker::sharp_font::make_pack(recomp::get_rom());
         if (packs.font) conker::sharp_font::dump_pack(*packs.font);
-    }
-    if (conker::sharp_menus::enabled()) {
-        packs.menus = conker::sharp_menus::make_pack();
-        if (packs.menus) conker::sharp_menus::dump_pack(*packs.menus);
     }
     const char* setting = std::getenv("CONKER_TEXTURE_PACKS");
     if (setting == nullptr || std::string(setting) != "0") {
@@ -393,8 +400,10 @@ PackSlot memory_slot(const std::shared_ptr<RT64::FileSystem>& pack, const std::s
 
 // The packs for `choice`: the built-in font and menus only if it is sharp, and its pad's button
 // pictures (the redrawn N64 ones also only if sharp; an Xbox or PlayStation pad's and the
-// keyboard's always, as they say which button to press), drawn here if they are not in `packs` yet.
-std::vector<PackSlot> pack_slots(Packs& packs, const PackChoice& choice) {
+// keyboard's always, as they say which button to press). The menus and buttons are left
+// out unless `art` asks for them: it waits for the menus, and makes buttons not in `packs` yet, which
+// can take a second or two in all.
+std::vector<PackSlot> pack_slots(Packs& packs, const PackChoice& choice, Art art) {
     using conker::pad_icons::Style;
     Style pad = choice.pad;
     if (pad == Style::N64 && !choice.sharp) pad = Style::Original;
@@ -403,7 +412,7 @@ std::vector<PackSlot> pack_slots(Packs& packs, const PackChoice& choice) {
     const conker::pad_icons::Shown shown = conker::pad_icons::shown(pad, swapped);
     const PadKey key{int(pad), swapped, shown};
     std::shared_ptr<RT64::FileSystem>& buttons = packs.buttons[key];
-    if (!buttons) buttons = conker::pad_icons::make_pack(pad, shown);
+    if (art >= Art::Buttons && !buttons) buttons = conker::pad_icons::make_pack(pad, shown);
     const std::string buttons_name = std::string("built-in ") + conker::pad_icons::name(pad) + " buttons";
     // An Xbox, PlayStation or keyboard set says which button to press, so it goes after the user's
     // packs and wins over their redrawn N64 buttons (an HD pack replaces most of them); the redrawn
@@ -414,7 +423,7 @@ std::vector<PackSlot> pack_slots(Packs& packs, const PackChoice& choice) {
     std::vector<PackSlot> slots;
     slots.push_back(memory_slot(packs.glows, "built-in soft glows"));
     slots.push_back(memory_slot(choice.sharp ? packs.font : nullptr, "built-in sharp font"));
-    slots.push_back(memory_slot(choice.sharp ? packs.menus : nullptr, "built-in sharp menus"));
+    slots.push_back(memory_slot(choice.sharp && art >= Art::Menus ? packs.menus.get() : nullptr, "built-in sharp menus"));
     slots.push_back(memory_slot(buttons_last ? nullptr : buttons, buttons_name));
     for (const std::filesystem::path& pack : user_list) {
         slots.push_back({pack, "texture pack " + pack.filename().string()});
@@ -471,18 +480,20 @@ bool font_replaced(const Packs& packs, const PackChoice& choice) {
 // Another choice's packs, made on a thread of their own (Rt64Renderer::change_packs).
 struct PackChange {
     PackChoice choice;
+    Art art;
     Packs packs;  // with the pictures drawn for it
     std::vector<PackSlot> slots;
     std::vector<RT64::ReplacementSwap> swaps;  // the slots that differ from those in use
 };
 
 // `slots` are those in use, and stay so until the change is made.
-PackChange prepare_pack_change(RT64::TextureCache& cache, Packs packs, const std::vector<PackSlot>& slots, const PackChoice& choice) {
+PackChange prepare_pack_change(RT64::TextureCache& cache, Packs packs, const std::vector<PackSlot>& slots, const PackChoice& choice, Art art) {
     RT64::Thread::setCurrentThreadPriority(RT64::Thread::Priority::Low);  // the game goes first (Windows only: RT64 leaves other systems' alone)
     PackChange change;
     change.choice = choice;
+    change.art = art;
     change.packs = std::move(packs);
-    change.slots = pack_slots(change.packs, choice);
+    change.slots = pack_slots(change.packs, choice, art);
     for (size_t i = 0; i < change.slots.size(); i++) {
         const RT64::ReplacementDirectory& directory = change.slots[i].directory;
         if (i >= slots.size() || directory.fileSystem != slots[i].directory.fileSystem) {
@@ -1057,7 +1068,7 @@ private:
     void load_packs(const PackChoice& choice, bool report) {
         pack_change_stale_ = true;
         used_packs_ = choice;
-        pack_slots_ = pack_slots(packs_, choice);
+        pack_slots_ = pack_slots(packs_, choice, art_);
         const bool any = std::any_of(pack_slots_.begin(), pack_slots_.end(), [](const PackSlot& slot) { return !slot.name.empty(); });
         bool loaded = false;
         if (any) {
@@ -1067,19 +1078,21 @@ private:
         } else {
             app_->textureCache->clearReplacementDirectories();
         }
-        note_packs(pack_slots_, loaded, report);
+        note_packs(pack_slots_, loaded, report || (any && !loaded));
         if (!loaded) pack_slots_.clear();
         widen_font_rects_ = loaded && font_replaced(packs_, choice);
     }
 
     // Follows the pad, the OPTIONS menu's text choice and the controls' mapping. Drawing a pad's
     // pictures takes up to a second, so another thread makes them and loads their textures, and the
-    // pictures in use stay until they are ready.
+    // pictures in use stay until they are ready. The first ones, and the menus', are made the same
+    // way while the game starts: nothing shows them before the title.
     void change_packs(const PackChoice& choice) {
         if (!pack_change_.valid()) {
-            if (choice == used_packs_) return;
+            if (choice == used_packs_ && art_ == Art::Buttons) return;
             pack_change_stale_ = false;
-            pack_change_ = std::async(std::launch::async, prepare_pack_change, std::ref(*app_->textureCache), packs_, pack_slots_, choice);
+            pack_change_ = std::async(std::launch::async, prepare_pack_change, std::ref(*app_->textureCache), packs_, pack_slots_, choice,
+                                      art_ == Art::None ? Art::Menus : Art::Buttons);
             return;
         }
         if (pack_change_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
@@ -1087,15 +1100,17 @@ private:
         packs_.buttons.merge(change.packs.buttons);
         packs_.pack_pads.merge(change.packs.pack_pads);
         if (pack_change_stale_ || !(change.choice == choice)) return;  // changed since: the next frame starts again
-        const bool new_pad = choice.pad != used_packs_.pad || choice.shown != used_packs_.shown;
+        const bool report = change.art == Art::Buttons &&
+                            (art_ != Art::Buttons || choice.pad != used_packs_.pad || choice.shown != used_packs_.shown);
+        art_ = change.art;
         if (!app_->textureCache->swapReplacementDirectories(change.swaps)) {
-            load_packs(choice, new_pad);
+            load_packs(choice, report);
             return;
         }
         used_packs_ = choice;
         pack_slots_ = std::move(change.slots);
         widen_font_rects_ = font_replaced(packs_, choice);
-        note_packs(pack_slots_, true, new_pad);
+        note_packs(pack_slots_, true, report);
     }
 
     // `load_again`: the user's packs need loading again whatever the choice.
@@ -1104,7 +1119,7 @@ private:
         if (!packs_loaded_) {
             packs_loaded_ = true;
             packs_ = find_packs();
-            load_packs(choice, true);
+            load_packs(choice, false);  // reported when the menus and buttons join them
         } else if (load_again || choice.user != used_packs_.user) {
             load_packs(choice, choice.pad != used_packs_.pad || choice.shown != used_packs_.shown || choice.user != used_packs_.user);
         } else {
@@ -1115,6 +1130,7 @@ private:
     std::unique_ptr<RT64::Application> app_;
     bool packs_loaded_ = false;      // the packs were found (with the first graphics task)
     Packs packs_;
+    Art art_ = Art::None;            // moved on by change_packs
     PackChoice used_packs_;          // the choice whose packs are in use
     std::vector<PackSlot> pack_slots_;  // those packs, empty when RT64 has none
     // The change being prepared, and whether every pack was loaded again since it was started, which
