@@ -33,6 +33,7 @@ constexpr float kEdgeReach = 2.0f;         // how far to each side an edge's two
 // What is an edge: a clear difference between its two sides, most of it within kEdgeReach. Of a
 // steady ramp's change over kRampReach, 0.16 (squared) is within kEdgeReach.
 constexpr float kRampReach = 5.0f;
+constexpr float kLeastEdge = 1.0f / 512;   // too little of an edge to change a colour
 constexpr int kFinishScale = 2;            // the finish is done this much larger again, to keep edges smooth
 constexpr float kFinishBlur = 1.5f;        // kEdgeBlur at that size
 
@@ -75,17 +76,17 @@ struct Colour {
 };
 
 // Between pixels, bilinear.
-Colour sample(const Colours& plane, float x, float y) {
-    x = std::clamp(x, 0.0f, float(plane.width - 1));
-    y = std::clamp(y, 0.0f, float(plane.height - 1));
+inline Colour sample(const Colours& plane, float x, float y) {
+    x = std::min(std::max(x, 0.0f), float(plane.width - 1));
+    y = std::min(std::max(y, 0.0f), float(plane.height - 1));
     const int left = std::min(int(x), plane.width - 2), above = std::min(int(y), plane.height - 2);
     const float across = x - float(left), down = y - float(above);
     const float* p = plane.at(left, above);
-    const float* q = plane.at(left, above + 1);
+    const float* q = p + size_t(plane.width) * 4;
+    const float p_left = (1 - across) * (1 - down), p_right = across * (1 - down);
+    const float q_left = (1 - across) * down, q_right = across * down;
     Colour out;
-    for (int k = 0; k < 4; k++) {
-        out.v[k] = (p[k] * (1 - across) + p[k + 4] * across) * (1 - down) + (q[k] * (1 - across) + q[k + 4] * across) * down;
-    }
+    for (int k = 0; k < 4; k++) out.v[k] = p[k] * p_left + p[k + 4] * p_right + q[k] * q_left + q[k + 4] * q_right;
     return out;
 }
 
@@ -98,21 +99,27 @@ Plane<Channels> blurred(const Plane<Channels>& plane, float sigma) {
     for (float& weight : weights) weight /= total;
 
     Plane<Channels> rows(plane.width, plane.height), out(plane.width, plane.height);
+    // A row with its first and last pixels repeated past its ends.
+    std::vector<float> row(size_t(plane.width + 2 * reach) * Channels);
     for (int y = 0; y < plane.height; y++) {
-        for (int x = 0; x < plane.width; x++) {
-            float* to = rows.at(x, y);
-            const bool inside = x >= reach && x + reach < plane.width;
-            for (int i = -reach; i <= reach; i++) {
-                const float* from = plane.at(inside ? x + i : std::clamp(x + i, 0, plane.width - 1), y);
-                for (int k = 0; k < Channels; k++) to[k] += weights[i + reach] * from[k];
-            }
+        for (int i = 0; i < reach; i++) {
+            std::copy_n(plane.at(0, y), Channels, &row[size_t(i) * Channels]);
+            std::copy_n(plane.at(plane.width - 1, y), Channels, &row[size_t(reach + plane.width + i) * Channels]);
+        }
+        std::copy_n(plane.at(0, y), plane.width * Channels, &row[size_t(reach) * Channels]);
+        float* to = rows.at(0, y);
+        for (int i = 0; i <= 2 * reach; i++) {
+            const float* from = &row[size_t(i) * Channels];
+            const float weight = weights[i];
+            for (int j = 0; j < plane.width * Channels; j++) to[j] += weight * from[j];
         }
     }
     for (int y = 0; y < plane.height; y++) {
         float* to = out.at(0, y);
         for (int i = -reach; i <= reach; i++) {
             const float* from = rows.at(0, std::clamp(y + i, 0, plane.height - 1));
-            for (int j = 0; j < plane.width * Channels; j++) to[j] += weights[i + reach] * from[j];
+            const float weight = weights[i + reach];
+            for (int j = 0; j < plane.width * Channels; j++) to[j] += weight * from[j];
         }
     }
     return out;
@@ -152,9 +159,15 @@ Colours enlarged(const Colours& plane, int scale) {
 // `scale` times smaller, averaging. By kScale, the average over each of the ROM's pixels.
 Colours reduced(const Colours& plane, int scale) {
     Colours out(plane.width / scale, plane.height / scale);
-    for (int y = 0; y < plane.height; y++)
-        for (int x = 0; x < plane.width; x++)
-            for (int k = 0; k < 4; k++) out.at(x / scale, y / scale)[k] += plane.at(x, y)[k] / float(scale * scale);
+    const float share = 1.0f / float(scale * scale);
+    for (int y = 0; y < plane.height; y++) {
+        const float* from = plane.at(0, y);
+        for (int x = 0; x < out.width; x++) {
+            float* to = out.at(x, y / scale);
+            for (int i = 0; i < scale; i++, from += 4)
+                for (int k = 0; k < 4; k++) to[k] += share * from[k];
+        }
+    }
     return out;
 }
 
@@ -241,6 +254,7 @@ Scalars find_edges(const Colours& plane, const std::vector<Direction>& direction
         for (int x = 0; x < plane.width; x++) {
             const Direction& across = directions[size_t(y) * plane.width + x];
             const float across_edge = change_across(plane, x, y, across, kEdgeReach);
+            if (across_edge <= how.edge_contrast[0] * how.edge_contrast[0]) continue;  // the last ramp is 0
             const float across_ramp = change_across(plane, x, y, across, kRampReach);
             *out.at(x, y) = ramp(across_edge / (across_ramp + 1e-4f), how.edge_share) *
                             ramp(std::sqrt(across_edge), how.edge_contrast);
@@ -255,7 +269,7 @@ Colours sharpened(const Colours& plane, const Scalars& edges, const std::vector<
     for (int y = 0; y < plane.height; y++) {
         for (int x = 0; x < plane.width; x++) {
             const float edge = *edges.at(x, y);
-            if (edge <= 0) continue;
+            if (edge < kLeastEdge) continue;
             const Direction& across = directions[size_t(y) * plane.width + x];
             const Colour a = sample(plane, float(x) - across.x * kEdgeReach, float(y) - across.y * kEdgeReach);
             const Colour b = sample(plane, float(x) + across.x * kEdgeReach, float(y) + across.y * kEdgeReach);
