@@ -17,6 +17,10 @@
 // players per team with two players but {0, 4, 1} with more. Here 3 and 4 players get the two-player
 // limits, and Heist's teams hold up to four, so every player can be on one team.
 //
+// With two teams, C-left and C-right on that page move the balance (D_8008FDC4): one team gets that
+// many more characters and the other that many fewer, each kept from one to eight. The game put it
+// back to even every frame with three or more players; conker_more_bots_team_balance keeps it.
+//
 // The join screen has its own limit: RACE (mode type 7) let only two players join, and drew two
 // slots in the middle. The conker_more_bots_join_* hooks give it the other modes' four slots.
 #include "enhancements/more_bots/more_bots.hpp"
@@ -79,6 +83,14 @@ void conker::more_bots::frame(uint8_t* rdram) {
         for (int i = 1; i <= 6; i++) {
             MEM_B(record * kTeamRecordSize + i, kseg0(kTeamRecords)) = on ? more_team(record, i) : kTeamGame[record][i];
         }
+    }
+}
+
+// Hooked in func_151E1744, the team size page, at the branch on fewer than three players (at) past
+// the line that evens the teams.
+extern "C" void conker_more_bots_team_balance(uint8_t*, recomp_context* ctx) {
+    if (more_bots_enabled()) {
+        ctx->r1 = 1;
     }
 }
 
