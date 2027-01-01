@@ -60,6 +60,7 @@
 #include "enhancements/my_view/my_view.hpp"
 #include "enhancements/status.hpp"
 #include "enhancements/switches.hpp"
+#include "fixes/dead_listeners.hpp"
 #include "platform/display_mode.hpp"
 #include "platform/present_focus.hpp"
 #include "net/net_play.hpp"
@@ -395,8 +396,10 @@ public:
         for (uint32_t i = 0; i < kListenerSize / 4; i++) {
             saved_[i] = static_cast<uint32_t>(MEM_W(i * 4, kseg0(kListeners)));
         }
+        const conker::dead_listeners::Listener* own = conker::dead_listeners::own(view_);
         for (uint32_t i = 0; i < kListenerSize / 4; i++) {
-            MEM_W(i * 4, kseg0(kListeners)) = MEM_W(i * 4, kseg0(listener));
+            MEM_W(i * 4, kseg0(kListeners)) =
+                own != nullptr ? static_cast<int32_t>((*own)[i]) : MEM_W(i * 4, kseg0(listener));
         }
         MEM_W(0, kseg0(kLastView)) = 0;
     }
@@ -1592,6 +1595,14 @@ extern "C" void conker_my_view_draw_end(uint8_t* rdram, recomp_context* ctx) {
 }
 
 bool conker::my_view::drawing_again() { return g_drawing; }
+
+// At func_151A5170's entry, with its $a1, the tint of a player's sight (its view at +0x1A): nonzero
+// to draw nothing. Another player's tint is over their own view, which draw_local_view
+// moves off the screen; its strips' 10.2 coordinates wrap at 1024, and the last 36 columns of it came
+// back as a darker green band down the local view.
+extern "C" int conker_my_view_other_tint(uint8_t* rdram, gpr tint) {
+    return g_drawing && static_cast<int>(MEM_BU(0x1A, tint)) != g_view ? 1 : 0;
+}
 
 nlohmann::json conker::status::my_view() {
     return enhancement("my_view", "Online: only your own view and sounds", enabled(), "CONKER_MY_VIEW");

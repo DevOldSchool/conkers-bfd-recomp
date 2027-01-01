@@ -1,0 +1,84 @@
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1469,6 +1469,37 @@
+             const FixedRect intersectionRect = proj.scissorRect.intersection(drawData.rspViewports[proj.transformsIndex].rect(&drawData.viewportClipRatios[proj.transformsIndex * 4]));
+             if (!intersectionRect.isEmpty() && (intersectionRect.width(true, true) > intersectionRect.height(true, true))) {
+                 wideViewScissors.push_back(proj.scissorRect);
++            }
++        }
++
++        // A split screen's views are often drawn in an earlier pair of the same picture than the rects over them: reading
++        // the picture back (a camera's look at the depth, the sight's tint) starts a new pair. Without that pair's views
++        // the sight and the skull over a player out of lives stayed in the 4:3 place, off their view's middle. Only views
++        // narrower than this pair's scissor and within it: a whole-width view needs nothing here.
++        for (uint32_t f = 0; f < p.fbPairIndex; f++) {
++            const FramebufferPair &earlier = p.curWorkload->fbPairs[f];
++            if ((earlier.colorImage.address != fbPair.colorImage.address) || (earlier.colorImage.width != fbPair.colorImage.width)) {
++                continue;
++            }
++
++            for (uint32_t pr = 0; pr < earlier.projectionCount; pr++) {
++                const Projection &proj = earlier.projections[pr];
++                if (proj.scissorRect.isNull() || !proj.usesViewport() || (proj.type != Projection::Type::Perspective) || (drawData.viewportOrigins[proj.transformsIndex] != G_EX_ORIGIN_NONE)) {
++                    continue;
++                }
++
++                const FixedRect &view = proj.scissorRect;
++                const FixedRect intersectionRect = view.intersection(drawData.rspViewports[proj.transformsIndex].rect(&drawData.viewportClipRatios[proj.transformsIndex * 4]));
++                const bool wideView = !intersectionRect.isEmpty() && (intersectionRect.width(true, true) > intersectionRect.height(true, true));
++                const bool withinPair = (view.ulx >= fbPair.scissorRect.ulx) && (view.lrx <= fbPair.scissorRect.lrx) && (view.uly >= fbPair.scissorRect.uly) && (view.lry <= fbPair.scissorRect.lry);
++                const bool narrower = (view.ulx > fbPair.scissorRect.ulx) || (view.lrx < fbPair.scissorRect.lrx);
++                const bool known = std::any_of(wideViewScissors.begin(), wideViewScissors.end(), [&](const FixedRect &other) {
++                    return (other.ulx == view.ulx) && (other.uly == view.uly) && (other.lrx == view.lrx) && (other.lry == view.lry);
++                });
++
++                if (wideView && withinPair && narrower && !known) {
++                    wideViewScissors.push_back(view);
++                }
+             }
+         }
+ 
+@@ -1721,6 +1752,7 @@
+                         bool viewRight = false;
+                         RenderRect viewEdges;
+                         bool viewInside = false;
++                        bool viewStrip = false;
+                         int32_t viewShift = 0;
+                         bool splitFill = false;
+                         int32_t splitLeft = 0;
+@@ -1890,6 +1922,21 @@
+                                         viewportRect.x += std::round(shift / p.resolutionScale.y) * p.resolutionScale.y;
+                                         viewEdges = wide;
+                                         viewInside = true;
++                                        break;
++                                    }
++                                }
++                            }
++
++                            // A strip of a view's own picture drawn back over it (the tint of a sight) ends at the view's edges.
++                            // Its edge, half a pixel on, left a line of the tint beside and below the view that nothing clears: it
++                            // stayed there, green, once the view went black.
++                            if (tileCopiesUsed && regularOrigins && !viewInside) {
++                                const FixedRect &rect = call.callDesc.rect;
++                                for (const FixedRect &view : wideViewScissors) {
++                                    const bool splitView = (view.ulx > fbPair.scissorRect.ulx) || (view.lrx < fbPair.scissorRect.lrx);
++                                    if (splitView && (rect.ulx <= view.ulx) && (rect.lrx >= view.lrx) && (rect.uly >= view.uly) && (rect.uly < view.lry)) {
++                                        viewEdges = convertFixedRect(view, p.resolutionScale, p.fbWidth, 1.0f, extOriginPercentage, 0, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE);
++                                        viewStrip = true;
+                                         break;
+                                     }
+                                 }
+@@ -1969,6 +2016,13 @@
+                         if (viewInside) {
+                             triangles.scissor.left = viewEdges.left;
+                             triangles.scissor.right = viewEdges.right;
++                        }
++
++                        if (viewStrip) {
++                            triangles.scissor.left = std::max(triangles.scissor.left, viewEdges.left);
++                            triangles.scissor.right = std::min(triangles.scissor.right, viewEdges.right);
++                            triangles.scissor.top = std::max(triangles.scissor.top, viewEdges.top);
++                            triangles.scissor.bottom = std::min(triangles.scissor.bottom, viewEdges.bottom);
+                         }
+ 
+                         if (splitFill) {

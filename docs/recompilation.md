@@ -150,6 +150,13 @@ picture is presented at its own size, centred, instead of being scaled to fill
 the window. With a manual resolution multiplier it draws an exact multiple of
 the picture in a window or on a screen whose size is not one (the OPTIONS
 CENTERED setting, `src/platform/renderer_rt64.cpp`).
+`tools/patches/rt64-whole-pixels.patch` keeps that picture on whole window
+pixels. In a window an odd number of pixels larger than it, it sat half a pixel
+in: every row was a mix of two, and the last one showed half of the row below
+the picture, which the VI never shows and the game leaves as it was. The same
+happened where the widened picture's rounded width came out a fraction of a pixel
+wider than the window: it was shrunk to fit by that fraction. A picture that does
+have to be shrunk shows only the window rows that are wholly its own.
 
 `tools/patches/rt64-edge-rects.patch` (apply in `lib/rt64` after
 `rt64-native-size.patch`) adds `rect.extendEdgeRects`. With a widened aspect
@@ -423,6 +430,39 @@ Picture:
   scissor covers it to the last pixel. RT64 places rects half a pixel right and
   down, so with MSAA the black around the death circle left a faint line of the
   scene down the left side of the view, and along its top in a split screen.
+* `rt64-copy-rects.patch`: a copy mode rect covers every sample of its pixels.
+  With MSAA the same half pixel left a one pixel high copy half written and
+  mixed with what was there before. The game reads such a copy back, a line of
+  the picture's depth, to swing the camera round what hides the player, so the
+  cameras of players standing still in a split screen swung from side to side.
+  In one player the line read everything as farther away, and the camera could
+  miss what came between it and Conker.
+  The line comes out wrong at every anti-aliasing setting but off, whatever the
+  resolution, and is the same as with it off with the patch.
+* `rt64-view-hud-grid.patch`: a player's HUD moves to the middle of their
+  widened view by whole N64 pixels. RT64 samples a picture drawn one texel to a
+  pixel once for each of those, and the lives digit and the "st", "nd" and "th"
+  after a place came out with every upright stroke faded across two of them, by
+  an amount that depended on the window's shape.
+* `rt64-earlier-views.patch`: rects over a split screen's widened views find them
+  when the views were drawn in an earlier framebuffer pair. Reading the picture
+  back (a camera's line of depth, the tint of a weapon's sight) starts a new pair,
+  and everything over the views after that kept its 4:3 place: a sight and the
+  skull of a player out of lives off the middle of their view, and the black round
+  one player's death circle over another player's view. The tint's strips also end
+  at their own view's edges; half a pixel past them they left a green line that
+  nothing cleared.
+* `rt64-black-targets.patch`: a render target just made is cleared to black. What
+  a game never draws (the sides of a two-player match, the row below the picture)
+  showed what the memory held: bright magenta on Metal after a change of
+  anti-aliasing.
+* `rt64-whole-rects.patch`: with MSAA a rect at whole pixels covers every sample of
+  them, like a copy mode one. RT64 puts rects half a pixel right and down, so that
+  pixel centers fall on whole texels; with MSAA that left the first column and row
+  faint and added a faint column and row past the last, with the texture's next
+  texel. A player's chocolate, a repeating picture, showed the start of another
+  piece at its right. The texture is moved instead of the rect, so each pixel keeps
+  its texel and a rect is drawn the same with anti-aliasing as without.
 * `rt64-filtered-rects.patch`: a third mode for `rt64-exact-rects.patch`, which
   draws rects at their exact edges, also smooths a texture pack's picture when
   it is drawn smaller than its own size. The new-game credit cards use it

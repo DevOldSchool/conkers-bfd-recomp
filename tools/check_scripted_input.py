@@ -20,6 +20,7 @@ SCRIPTED = [
     b"CONKER_VIRTUAL_PAD",
     b"CONKER_LOBBY_SCRIPT",
     b"CONKER_NET_TEST_INPUT",
+    b"CONKER_SPLIT_SCREEN_TEST",
     b"SDL_JoystickAttachVirtual",  # SDL's own virtual pads, whatever drives them
 ]
 # In every build: without it this is not the game, or not one whose text can be read.

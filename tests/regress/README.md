@@ -81,6 +81,7 @@ for this, at the one place that makes the fix:
 | `60fps_mouse` | converting mouse travel to an aiming rate at 60 fps |
 | `shadow_fences` | all fence shadow fixes, restoring the game's projection across the entire panel |
 | `fence_projection` | Conker's same-side projection, leaving open panels entirely unshadowed |
+| `dead_listeners` | giving a multiplayer view out of lives another view's ears (no case: see tools/split_screen_test.py) |
 
 A switch the debug menu has can be turned off by name instead (`"without_fix": {"switches":
 {"CONSISTENT CONTROLS": 0}}`).

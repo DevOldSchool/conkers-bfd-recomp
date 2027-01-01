@@ -603,11 +603,12 @@ text = "{ void conker_widescreen_copy_end(uint8_t*, recomp_context*); conker_wid
 
 # Widescreen: the rocket launcher's scope in a multiplayer match, func_151A5170, a tinted copy of
 # the frame over the player's view, is drawn as strips spanning the view instead of two passes of
-# pieces, so RT64 stretches it over the widened view. Same file as above.
+# pieces, so RT64 stretches it over the widened view. Same file as above. The online "my view" leaves
+# out the other players' (src/enhancements/my_view/my_view.cpp).
 [[patches.hook]]
 func = "func_151A5170"
 before_vram = 0x151A5170
-text = "{ void conker_widescreen_scope_begin(uint8_t*, recomp_context*); conker_widescreen_scope_begin(rdram, ctx); }"
+text = "{ int conker_my_view_other_tint(uint8_t*, gpr); void conker_widescreen_scope_begin(uint8_t*, recomp_context*); if (conker_my_view_other_tint(rdram, ctx->r5)) { ctx->r2 = ctx->r4; return; } conker_widescreen_scope_begin(rdram, ctx); }"
 
 [[patches.hook]]
 func = "func_151A5170"
@@ -774,6 +775,13 @@ text = "{ void conker_rumble_banner(uint8_t*, recomp_context*); conker_rumble_ba
 func = "sndp_play_sound"
 before_vram = 0x10017438
 text = "{ void conker_uncensored_sound(uint8_t*, recomp_context*); void conker_sound_started(uint8_t*, recomp_context*); void conker_my_view_play(uint8_t*, recomp_context*); conker_uncensored_sound(rdram, ctx); conker_sound_started(rdram, ctx); conker_my_view_play(rdram, ctx); }"
+
+# A multiplayer view that has gone black for good no longer hears the sounds round the body: see
+# src/fixes/dead_listeners.cpp.
+[[patches.hook]]
+func = "func_80011BB8"
+before_vram = 0x10011CF4
+text = "{ void conker_dead_listeners(uint8_t*); conker_dead_listeners(rdram); }"
 
 # Online "my view": the sounds as the local player hears them. The positional sound functions'
 # arguments are kept at their entries, each call to func_80010BE8 says which of them starts a sound,
