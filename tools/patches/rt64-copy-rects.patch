@@ -1,0 +1,23 @@
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1727,10 +1727,18 @@
+                         int32_t splitRight = 0;
+                         RenderViewport fillViewport;
+                         bool untexturedRect = false;
++
++                        // A copy mode rect writes whole pixels. Placed half a pixel right and down, with MSAA it covers only
++                        // some of the samples of its first column and row and blends with what the target held: at native
++                        // size a one pixel high copy (the line of depth Conker's cameras read back to see past what hides
++                        // the player) is never written whole. Without the offset it covers every sample of its pixels, and
++                        // the pixel centers it is then sampled at are as good for point sampling.
++                        const bool wholePixels = (p.rasterShaderCache->multisampling.sampleCount > 1) && (call.callDesc.otherMode.cycleType() == G_CYC_COPY);
++                        const interop::float2 rectOffset = wholePixels ? interop::float2(0.0f, 0.0f) : halfPixelOffset;
+                         auto placeRect = [&](const RenderViewport &rect) {
+                             triangles.screenScale = { rect.width / framebuffer.viewport.width, rect.height / framebuffer.viewport.height };
+-                            triangles.screenOffset.x = halfPixelOffset.x + ((rect.x + rect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
+-                            triangles.screenOffset.y = halfPixelOffset.y + (halfViewportSize.y - (rect.y + rect.height / 2.0f)) / halfViewportSize.y;
++                            triangles.screenOffset.x = rectOffset.x + ((rect.x + rect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
++                            triangles.screenOffset.y = rectOffset.y + (halfViewportSize.y - (rect.y + rect.height / 2.0f)) / halfViewportSize.y;
+                         };
+ 
+                         switch (proj.type) {

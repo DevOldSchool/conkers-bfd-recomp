@@ -375,7 +375,9 @@ std::optional<menu_art::Image> large_skull(std::vector<uint64_t>& hashes) {
 }
 
 // `large`, the 64x64 skull enlarged `scale` times, fitted over the death skull's outline on a canvas
-// of the death skull's size at that scale.
+// of the death skull's size at that scale. On solid black: the game draws this tile over black with its
+// alpha ignored, so a see-through pixel shows whatever colour it holds, and the nearly clear ones at
+// the edges of the enlarged art hold stray bright ones (a box of specks around the skull).
 std::optional<menu_art::Image> fit_death_skull(const menu_art::Image& large, int scale) {
     const std::optional<menu_art::Image> small_art = menu_art::load_row(kDeathSkull, 1);
     if (!small_art) return std::nullopt;
@@ -388,6 +390,7 @@ std::optional<menu_art::Image> fit_death_skull(const menu_art::Image& large, int
     for (int y = 0; y < fitted.height; y++) {
         std::copy_n(fitted.at(0, y), fitted.width * 4, out.at(to.x0 * scale, to.y0 * scale + y));
     }
+    for (size_t i = 3; i < out.pixels.size(); i += 4) out.pixels[i] = 255.0f;  // colours are already times alpha
     return out;
 }
 

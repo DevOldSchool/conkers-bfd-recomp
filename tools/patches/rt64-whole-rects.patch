@@ -1,0 +1,83 @@
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -580,6 +580,7 @@
+                 rasterParams.renderIndex = i;
+                 rasterParams.screenScale = triangles.screenScale;
+                 rasterParams.screenOffset = triangles.screenOffset;
++                rasterParams.uvShift = triangles.uvShift;
+                 worker->commandList->setGraphicsPushConstants(0, &rasterParams);
+ 
+                 drawCallTriangles(drawCall);
+@@ -1568,6 +1569,7 @@
+             auto &triangles = instanceDrawCall.triangles;
+             triangles.screenScale = { 1.0f, 1.0f };
+             triangles.screenOffset = halfPixelOffset;
++            triangles.uvShift = { 0.0f, 0.0f };
+ 
+             float projInvRatioScale = 1.0f / aspectRatioScale;
+             const int16_t *viewportClipRatios = &drawData.viewportClipRatios[proj.transformsIndex * 4];
+@@ -1765,12 +1767,30 @@
+                         // size a one pixel high copy (the line of depth Conker's cameras read back to see past what hides
+                         // the player) is never written whole. Without the offset it covers every sample of its pixels, and
+                         // the pixel centers it is then sampled at are as good for point sampling.
+-                        const bool wholePixels = (p.rasterShaderCache->multisampling.sampleCount > 1) && (call.callDesc.otherMode.cycleType() == G_CYC_COPY);
++                        //
++                        // Any other rect at whole pixels likewise, or its first column and row are faint and a faint one is added
++                        // past its last, with the texture's next texel: a row of Conker's chocolate, a repeating picture, showed
++                        // the start of another piece. These keep the texel the offset gives each pixel center, with the texture
++                        // moved instead; by a little less than half a pixel, so that a texel's first pixel stays inside it.
++                        const bool copyRect = (call.callDesc.otherMode.cycleType() == G_CYC_COPY);
++                        const bool wholePixels = (p.rasterShaderCache->multisampling.sampleCount > 1) && (copyRect || !call.callDesc.rectExact);
+                         const interop::float2 rectOffset = wholePixels ? interop::float2(0.0f, 0.0f) : halfPixelOffset;
+                         auto placeRect = [&](const RenderViewport &rect) {
+                             triangles.screenScale = { rect.width / framebuffer.viewport.width, rect.height / framebuffer.viewport.height };
+                             triangles.screenOffset.x = rectOffset.x + ((rect.x + rect.width / 2.0f) - halfViewportSize.x) / halfViewportSize.x;
+                             triangles.screenOffset.y = rectOffset.y + (halfViewportSize.y - (rect.y + rect.height / 2.0f)) / halfViewportSize.y;
++
++                            if (wholePixels && !copyRect && (call.callDesc.tileCount > 0) && (rect.width > 0.0f) && (rect.height > 0.0f)) {
++                                // The texture coordinates of the rect's top left, top right and bottom left corners.
++                                const float *tc = &drawData.triTcFloats[call.meshDesc.rawVertexStart * 2];
++                                auto halfPixel = [&](uint32_t axis) {
++                                    const float across = (tc[2 + axis] - tc[axis]) / rect.width;
++                                    const float down = (tc[4 + axis] - tc[axis]) / rect.height;
++                                    return (across + down) * 0.5f - (std::fabs(across) + std::fabs(down)) / 64.0f;
++                                };
++
++                                triangles.uvShift = { halfPixel(0), halfPixel(1) };
++                            }
+                         };
+ 
+                         switch (proj.type) {
+--- a/src/render/rt64_framebuffer_renderer_call.h
++++ b/src/render/rt64_framebuffer_renderer_call.h
+@@ -35,6 +35,7 @@
+                 const RenderPipeline *pipeline;
+                 interop::float2 screenScale;
+                 interop::float2 screenOffset;
++                interop::float2 uvShift;
+                 RenderRect scissor;
+                 uint32_t indexStart;
+                 uint32_t faceCount;
+--- a/src/shaders/RasterVS.hlsl
++++ b/src/shaders/RasterVS.hlsl
+@@ -34,7 +34,7 @@
+     }
+ 
+     oPosition = ndcPos;
+-    oUV = iUV;
++    oUV = iUV - gConstants.uvShift;
+     oSmoothColor = iColor;
+     oFlatColor = iColor;
+ }
+--- a/src/shared/rt64_raster_params.h
++++ b/src/shared/rt64_raster_params.h
+@@ -11,7 +11,8 @@
+ #endif
+     struct RasterParams {
+         uint renderIndex;
+-        uint3 padding;
++        uint padding;
++        float2 uvShift; // Taken off the texture coordinates.
+         float2 screenScale;
+         float2 screenOffset;
+     };

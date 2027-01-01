@@ -1,0 +1,15 @@
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -1883,7 +1883,11 @@
+                                     if (splitView && (rect.ulx >= view.ulx) && (rect.lrx <= view.lrx) && (rect.uly >= view.uly) && (rect.lry <= view.lry)) {
+                                         const RenderRect wide = convertFixedRect(view, p.resolutionScale, p.fbWidth, 1.0f, extOriginPercentage, 0, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE);
+                                         const RenderRect narrow = convertFixedRect(view, p.resolutionScale, p.fbWidth, invRatioScale, extOriginPercentage, 0, G_EX_ORIGIN_NONE, G_EX_ORIGIN_NONE);
+-                                        viewportRect.x += float((wide.left + wide.right) - (narrow.left + narrow.right)) / 2.0f;
++                                        // By a whole number of the original's pixels: a rect drawn one texel to a pixel is sampled
++                                        // once for each of them, on a grid that starts at the screen's side (RasterPS.hlsl), and off
++                                        // that grid every texel is mixed with the next.
++                                        const float shift = float((wide.left + wide.right) - (narrow.left + narrow.right)) / 2.0f;
++                                        viewportRect.x += std::round(shift / p.resolutionScale.y) * p.resolutionScale.y;
+                                         viewEdges = wide;
+                                         viewInside = true;
+                                         break;

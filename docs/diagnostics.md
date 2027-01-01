@@ -197,6 +197,20 @@ recompiled functions that called it.
 * `CONKER_SETTINGS_TEST=<seed>:<every ms>[:graphics][:modes]` is what it runs the game with
   (`src/runtime/settings_test.cpp`): each change is logged before it is made, and an alive line twice a
   second has the frame and the pictures shown. `alive` instead logs only those.
+* **Split-screen matches.** `tools/split_screen_test.py` (macOS, RT64 test build, `CONKER_ROM` and
+  `NET_TEST_SAVE` set as for tools/net-test, numpy) plays matches of two, three and four players, and a
+  four-player one drawn as the online "my view", and checks the finished picture: every weapon sight and
+  skull in the middle of its own view, a death's circle likewise with no other view darkened, the small
+  score letters crisp, no tint from another player's sight in my view, the chocolate with whole edges and
+  nothing past it, nothing left beside or below a view, and each camera's line of depth the same with
+  anti-aliasing as without. It also asks the game how loud a sound at each player is, which has to be
+  silence once they are out of lives. A match takes about a minute and a half, one at a time, with the
+  window off the screen. Name `2`, `3`, `4` or `my-view` for only those; `--sizes 2560x1289,1536x892` and
+  `--aspects wide,4:3` try other windows. Run it after any change to how RT64 places or clips what it
+  draws. Pictures of a match that fails stay in build/split-screen-test/.
+* `CONKER_SPLIT_SCREEN_TEST=<folder>` is what it runs the game with (`src/runtime/split_screen_test.cpp`):
+  the commands in `<folder>/do` raise a sight, set lives or health, end a player's life or write down the
+  views, the depth lines and how loud a sound at each player is. It does nothing in an online match.
 
 ## Audio
 

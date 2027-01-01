@@ -1,0 +1,43 @@
+--- a/src/render/rt64_render_target.cpp
++++ b/src/render/rt64_render_target.cpp
+@@ -90,6 +90,7 @@
+         textureView = texture->createTextureView(RenderTextureViewDesc::Texture2D(format));
+         texture->setName("Render Target Color #" + std::to_string(addressForName));
+         textureRevision++;
++        undefinedContents = true;
+ 
+         if (multisampling.sampleCount > 1) {
+             resolvedTexture = worker->device->createTexture(RenderTextureDesc::ColorTarget(width, height, format, RenderMultisampling(), &clearValue));
+@@ -441,6 +442,7 @@
+         worker->commandList->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(texture.get(), RenderTextureLayout::COLOR_WRITE));
+         worker->commandList->setFramebuffer(textureFramebuffer.get());
+         worker->commandList->clearColor();
++        undefinedContents = false;
+ 
+         markForResolve();
+     }
+--- a/src/render/rt64_render_target.h
++++ b/src/render/rt64_render_target.h
+@@ -47,6 +47,7 @@
+         uint32_t width = 0;
+         uint32_t height = 0;
+         uint64_t textureRevision = 0;
++        bool undefinedContents = false; // A new color texture, neither cleared nor drawn into yet (magenta on Metal).
+         Framebuffer::Type type = Framebuffer::Type::None;
+         hlslpp::float2 resolutionScale = { 1.0f, 1.0f };
+         uint32_t downsampleMultiplier = 1;
+--- a/src/hle/rt64_workload_queue.cpp
++++ b/src/hle/rt64_workload_queue.cpp
+@@ -746,6 +746,12 @@
+                     const auto &depthImg = fbPair.depthImage;
+                     bool colorFormatUpdated = false;
+                     if (colorFb != nullptr) {
++                        // A target just made (the first use, a larger size, a change of anti-aliasing) starts black: a game
++                        // that never draws some part of its picture would show whatever the memory held there.
++                        if (colorTarget->undefinedContents) {
++                            colorTarget->clearColorTarget(ext.workloadGraphicsWorker);
++                        }
++
+                         if (colorImg.formatChanged) {
+                             colorFb->discardLastWrite();
+                         }

@@ -38,6 +38,7 @@
 #include "platform/input_config.hpp"
 #include "runtime/game.hpp"
 #include "runtime/settings_test.hpp"
+#include "runtime/split_screen_test.hpp"
 #include "net/net_play.hpp"
 #include "runtime/state_hash.hpp"
 #include "ultramodern/ultramodern.hpp"
@@ -1139,12 +1140,13 @@ void test_actors(uint8_t* rdram) {
     write_test_pose();
 }
 
-// Offline story replays only, with CONKER_TEST_DEPTH=clear. The camera moves off a wall by one line of the
-// last picture's depth, which only a build that draws has. This gives it what func_1512B53C does after a
-// camera cut, a line with nothing in it, so a replay goes the same way in every build.
+// Offline story replays and the split-screen test only, with CONKER_TEST_DEPTH=clear. The camera moves off a
+// wall by one line of the last picture's depth, which only a build that draws has. This gives it what
+// func_1512B53C does after a camera cut, a line with nothing in it, so a replay goes the same way in every build.
 void test_camera_depth(uint8_t* rdram, uint32_t view) {
     static const char* value = std::getenv("CONKER_TEST_DEPTH");
-    static const bool clear = value && std::strcmp(value, "clear") == 0 && g_fixed_step_variable;
+    static const bool clear = value && std::strcmp(value, "clear") == 0 &&
+                              (g_fixed_step_variable || conker::split_screen_test::running());
     constexpr uint32_t kDepthLine = 0x8BC, kLinePixels = 0x800BE620;  // D_800BE620: pixels in it
     if (!clear || conker::net::active()) return;
     const uint32_t line = static_cast<uint32_t>(MEM_W(kDepthLine, kseg0(view)));
@@ -2117,6 +2119,7 @@ extern "C" void conker_frame_input_begin(uint8_t* rdram, recomp_context* ctx) {
     conker::state_hash::frame(rdram, record.frame);
     conker::trace::game_frame(record.frame);
     conker::settings_test::frame(record.frame);
+    conker::split_screen_test::frame(rdram, ctx);
     test_exit_at(record.frame, input);
 }
 

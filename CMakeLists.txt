@@ -144,6 +144,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/runtime/heap_check.cpp
     src/runtime/memory.cpp
     src/runtime/settings_test.cpp
+    src/runtime/split_screen_test.cpp
     src/runtime/snapshot.cpp
     src/runtime/replay_controls.cpp
     src/runtime/overlays.cpp
@@ -172,6 +173,7 @@ add_executable(ConkersBadFurDayRecompiled
     src/fixes/display_list_room.cpp
     src/fixes/geometry_escape.cpp
     src/fixes/heist_alcove.cpp
+    src/fixes/dead_listeners.cpp
     src/fixes/frame_effects.cpp
     src/fixes/level_seams.cpp
     src/fixes/level_visibility.cpp
