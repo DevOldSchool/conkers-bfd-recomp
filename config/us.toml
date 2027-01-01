@@ -2453,6 +2453,14 @@ func = "func_151E7F60"
 before_vram = 0x151E8008
 text = "{ void conker_more_bots_join_slot(uint8_t*, recomp_context*); conker_more_bots_join_slot(rdram, ctx); }"
 
+# func_151E1744, the team size page, sets the balance between two teams (D_8008FDC4) back to even
+# when there are three or more players: 0x151E1C98 branches past that with fewer (at). MORE BOTS
+# always takes the branch; see conker_more_bots_team_balance in src/enhancements/more_bots/more_bots.cpp.
+[[patches.hook]]
+func = "func_151E1744"
+before_vram = 0x151E1C98
+text = "{ void conker_more_bots_team_balance(uint8_t*, recomp_context*); conker_more_bots_team_balance(rdram, ctx); }"
+
 # func_1512C490 is the camera's last step each frame (also while paused): it makes the view from the
 # camera's eye and look-at. The debug menu's FREE CAMERA puts its own there first
 # (src/enhancements/free_camera).
